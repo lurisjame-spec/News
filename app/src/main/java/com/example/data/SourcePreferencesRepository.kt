@@ -14,7 +14,7 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.newsDataStore by preferencesDataStore(name = "burma_news_prefs_v3")
+private val Context.newsDataStore by preferencesDataStore(name = "burma_news_prefs_v4")
 
 class SourcePreferencesRepository(private val context: Context) {
 
@@ -55,7 +55,7 @@ class SourcePreferencesRepository(private val context: Context) {
 
     val readerThemeFlow: Flow<ReaderThemeMode> = context.newsDataStore.data.map { prefs ->
         val raw = prefs[Keys.READER_THEME]
-        ReaderThemeMode.entries.find { it.name == raw } ?: ReaderThemeMode.LIGHT_PAPER
+        ReaderThemeMode.entries.find { it.name == raw } ?: ReaderThemeMode.READ_MODE
     }
 
     val readerFontScaleFlow: Flow<Float> = context.newsDataStore.data.map { prefs ->

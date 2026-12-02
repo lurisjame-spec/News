@@ -7,13 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,9 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Newspaper
-import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WarningAmber
@@ -60,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import com.example.model.NewsArticle
+import com.example.model.ReaderThemeMode
 import com.example.ui.FeedStatus
 import com.example.ui.NewsUiState
 
@@ -72,7 +71,7 @@ fun NewsFeedScreen(
     onOpenDrawer: () -> Unit,
     onSearchChange: (String) -> Unit,
     onRefresh: () -> Unit,
-    onOpenCreditsPolicy: () -> Unit,
+    onToggleNightMode: () -> Unit,
     onArticleClick: (NewsArticle) -> Unit,
     onOpenAddWebsite: () -> Unit,
     onDismissBanner: () -> Unit,
@@ -81,6 +80,7 @@ fun NewsFeedScreen(
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val visibleArticles = uiState.visibleArticles
     val activeSourceName = uiState.sources.find { it.id == uiState.selectedSourceId }?.name
+    val isNightMode = uiState.readerThemeMode == ReaderThemeMode.NIGHT_MODE
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -112,15 +112,30 @@ fun NewsFeedScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val subText = if (uiState.lastUpdatedLabel.isNotBlank()) {
+                            "အပ်ဒိတ်: ${uiState.lastUpdatedLabel} • ${visibleArticles.size} ပုဒ်"
+                        } else {
+                            "Burma News • YODA (603)"
+                        }
                         Text(
-                            text = "Burma News • YODA (603)",
+                            text = subText,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onToggleNightMode,
+                        modifier = Modifier.testTag("toggle_night_mode_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isNightMode) Icons.Default.MenuBook else Icons.Default.DarkMode,
+                            contentDescription = if (isNightMode) "စာဖတ်မုဒ်သို့ ပြောင်းရန်" else "ညမုဒ်သို့ ပြောင်းရန်"
+                        )
+                    }
                     IconButton(
                         onClick = {
                             if (searchExpanded && uiState.searchQuery.isNotEmpty()) {
@@ -142,15 +157,6 @@ fun NewsFeedScreen(
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "သတင်းအသစ်ယူရန်"
-                        )
-                    }
-                    IconButton(
-                        onClick = onOpenCreditsPolicy,
-                        modifier = Modifier.testTag("feed_policy_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Policy,
-                            contentDescription = "မူဝါဒနှင့် ခရက်ဒစ်များ"
                         )
                     }
                 }
@@ -390,7 +396,6 @@ private fun ArticleHeaderCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Source + Time metadata row
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -415,7 +420,6 @@ private fun ArticleHeaderCard(
                     )
                 }
 
-                // Header-only: show headline clearly; click to open full article
                 Text(
                     text = article.title,
                     style = MaterialTheme.typography.titleMedium,

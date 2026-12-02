@@ -17,6 +17,7 @@ import java.io.File
 import java.io.StringReader
 import java.net.URI
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
@@ -34,7 +35,7 @@ data class DiscoveredSource(
 class NewsFeedService(context: Context) {
 
     private val client = OkHttpClient.Builder()
-        .cache(Cache(File(context.cacheDir, "news_http_cache"), 12L * 1024L * 1024L))
+        .cache(Cache(File(context.cacheDir, "news_http_cache_v2"), 12L * 1024L * 1024L))
         .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
         .connectTimeout(7, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
@@ -42,8 +43,8 @@ class NewsFeedService(context: Context) {
         .followSslRedirects(true)
         .build()
 
-    // In-memory cache so opening or returning to articles is instant
     private val fullArticleCache = ConcurrentHashMap<String, String>()
+    private val myanmarTimeZone: TimeZone = TimeZone.getTimeZone("Asia/Yangon")
 
     fun getCachedFullArticle(articleUrl: String): String? = fullArticleCache[articleUrl]
 
@@ -110,64 +111,63 @@ class NewsFeedService(context: Context) {
                 }
             }
 
-            val htmlTitle = responseBody?.let { extractHtmlTitle(it) }
-            DiscoveredSource(
-                name = customName?.takeIf { it.isNotBlank() }
-                    ?: htmlTitle?.takeIf { it.isNotBlank() }
-                    ?: formatHostName(host),
-                websiteUrl = normalizedUrl,
-                feedUrl = normalizedUrl
-            )
+            throw IllegalArgumentException("RSS/Atom သတင်းဖိဒ် မတွေ့ရှိပါ။ တရားဝင် RSS URL ထည့်သွင်းပါ။")
         }
 
     suspend fun fetchArticles(source: NewsSource): List<NewsArticle> = withContext(Dispatchers.IO) {
         val raw = fetchText(source.feedUrl) ?: return@withContext emptyList()
-        if (looksLikeXmlFeed(raw)) {
-            parseXmlFeed(raw, source)
-        } else {
-            parseHtmlHeadlines(raw, source)
-        }
+        if (!looksLikeXmlFeed(raw)) return@withContext emptyList()
+        parseXmlFeed(raw, source)
     }
 
     /**
-     * Fetches the complete article body from the webpage with caching for fast, smooth reading.
+     * Strictly extracts ONLY the real article body container from the webpage.
+     * Never falls back to scraping the whole webpage (menus, sidebars, or related lists).
      */
     suspend fun fetchFullArticleParagraphs(articleUrl: String): String? =
         withContext(Dispatchers.IO) {
             fullArticleCache[articleUrl]?.let { return@withContext it }
 
             val html = fetchText(articleUrl) ?: return@withContext null
-            val cleanedHtml = html
+            val sanitized = html
                 .replace(Regex("<script[^>]*>.*?</script>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
                 .replace(Regex("<style[^>]*>.*?</style>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
                 .replace(Regex("<noscript[^>]*>.*?</noscript>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+                .replace(Regex("<svg[^>]*>.*?</svg>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
                 .replace(Regex("<nav[^>]*>.*?</nav>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
                 .replace(Regex("<aside[^>]*>.*?</aside>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+                .replace(Regex("<header[^>]*>.*?</header>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
                 .replace(Regex("<footer[^>]*>.*?</footer>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
                 .replace(Regex("<form[^>]*>.*?</form>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+                .replace(Regex("<figcaption[^>]*>.*?</figcaption>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
 
-            val articleSectionMatcher = Pattern.compile(
-                "<(article|main)[^>]*>(.*?)</\\1>",
-                Pattern.CASE_INSENSITIVE or Pattern.DOTALL
-            ).matcher(cleanedHtml)
-
-            val targetHtml = if (articleSectionMatcher.find()) {
-                articleSectionMatcher.group(2).orEmpty()
-            } else {
-                cleanedHtml
-            }
+            // Priority-ordered dedicated article body containers
+            val articleBodyHtml = extractBalancedDivByClass(sanitized, listOf("full_content", "prose"))
+                ?: extractBalancedDivByClass(sanitized, listOf("entry-content"))
+                ?: extractBalancedDivByClass(sanitized, listOf("b-article-body"))
+                ?: extractBalancedDivByClass(sanitized, listOf("article-body", "story-body", "post-content"))
+                ?: extractBalancedTag(sanitized, "article")
+                ?: extractBalancedTag(sanitized, "main")?.let { mainContent ->
+                    // Remove BBC promo/recommendations sections inside <main>
+                    mainContent
+                        .replace(Regex("<section[^>]*data-e2e[^>]*>.*?</section>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+                        .replace(Regex("<div[^>]*class=\"[^\"]*(?:Promo|Related|MostRead)[^\"]*\"[^>]*>.*?</div>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+                }
+                ?: return@withContext null
 
             val paragraphPattern = Pattern.compile(
                 "<(p|h2|h3|h4|blockquote)(?:\\s[^>]*)?>(.*?)</\\1>",
                 Pattern.CASE_INSENSITIVE or Pattern.DOTALL
             )
-            val matcher = paragraphPattern.matcher(targetHtml)
+            val matcher = paragraphPattern.matcher(articleBodyHtml)
             val paragraphs = mutableListOf<String>()
             val seen = mutableSetOf<String>()
 
             while (matcher.find()) {
                 val text = stripHtmlSingleLine(matcher.group(2).orEmpty()).trim()
                 if (text.length >= 16 &&
+                    !text.startsWith("ဓာတ်ပုံ ရင်းမြစ်") &&
+                    !text.startsWith("Image source", ignoreCase = true) &&
                     !text.contains("cookie", ignoreCase = true) &&
                     !text.contains("subscribe", ignoreCase = true) &&
                     !text.contains("all rights reserved", ignoreCase = true) &&
@@ -184,6 +184,47 @@ class NewsFeedService(context: Context) {
             }
             result
         }
+
+    private fun extractBalancedDivByClass(html: String, classKeywords: List<String>): String? {
+        val pattern = Pattern.compile(
+            "<div[^>]+class=[\"'][^\"']*\\b(?:${classKeywords.joinToString("|")})\\b[^\"']*[\"'][^>]*>",
+            Pattern.CASE_INSENSITIVE
+        )
+        val matcher = pattern.matcher(html)
+        if (!matcher.find()) return null
+        return extractBalancedFromOpenTag(html, matcher.start(), matcher.end(), "div")
+    }
+
+    private fun extractBalancedTag(html: String, tagName: String): String? {
+        val pattern = Pattern.compile("<$tagName(?:\\s[^>]*)?>", Pattern.CASE_INSENSITIVE)
+        val matcher = pattern.matcher(html)
+        if (!matcher.find()) return null
+        return extractBalancedFromOpenTag(html, matcher.start(), matcher.end(), tagName)
+    }
+
+    private fun extractBalancedFromOpenTag(
+        html: String,
+        openStart: Int,
+        contentStart: Int,
+        tagName: String
+    ): String? {
+        val tagPattern = Pattern.compile("</?$tagName(?:\\s[^>]*)?>", Pattern.CASE_INSENSITIVE)
+        val matcher = tagPattern.matcher(html)
+        matcher.region(openStart, html.length)
+        var depth = 0
+        while (matcher.find()) {
+            val token = matcher.group()
+            if (token.startsWith("</", ignoreCase = true)) {
+                depth--
+                if (depth == 0) {
+                    return html.substring(contentStart, matcher.start())
+                }
+            } else if (!token.endsWith("/>")) {
+                depth++
+            }
+        }
+        return null
+    }
 
     private fun fetchText(url: String): String? {
         return try {
@@ -218,6 +259,7 @@ class NewsFeedService(context: Context) {
             var eventType = parser.eventType
             var insideItem = false
             var isAtomEntry = false
+            var channelBuildDateMillis = 0L
 
             var title = ""
             var link = ""
@@ -232,6 +274,12 @@ class NewsFeedService(context: Context) {
                     XmlPullParser.START_TAG -> {
                         val tag = parser.name.lowercase(Locale.ROOT)
                         when {
+                            !insideItem && (tag == "lastbuilddate" || tag == "pubdate") -> {
+                                val rawChannelDate = readSafeText(parser)
+                                val parsed = parseDateToMillisOrZero(rawChannelDate)
+                                if (parsed > 0L) channelBuildDateMillis = parsed
+                            }
+
                             tag == "item" || tag == "entry" -> {
                                 insideItem = true
                                 isAtomEntry = (tag == "entry")
@@ -301,17 +349,28 @@ class NewsFeedService(context: Context) {
                         if ((tag == "item" && !isAtomEntry) || (tag == "entry" && isAtomEntry)) {
                             insideItem = false
                             val cleanTitle = stripHtmlSingleLine(title).trim()
-                            if (cleanTitle.isNotBlank() && link.isNotBlank()) {
+                            val cleanLink = link.trim()
+                            // Skip live-blog/hub URLs that render multi-post pages instead of single real articles
+                            val isHubPage = cleanLink.contains("/live/", ignoreCase = true)
+                            if (cleanTitle.isNotBlank() && cleanLink.isNotBlank() && !isHubPage) {
                                 val bodyText = when {
                                     contentEncoded.length >= description.length && contentEncoded.isNotBlank() -> contentEncoded
                                     description.isNotBlank() -> description
                                     else -> cleanTitle
                                 }
                                 val summaryText = description.ifBlank { bodyText }
-                                val epoch = parseDateToMillis(pubDate)
+                                val parsedEpoch = parseDateToMillisOrZero(pubDate)
+                                val effectiveEpoch = if (parsedEpoch > 0L) {
+                                    parsedEpoch
+                                } else if (channelBuildDateMillis > 0L) {
+                                    channelBuildDateMillis - ((articles.size + 1) * 60_000L)
+                                } else {
+                                    0L
+                                }
+
                                 articles.add(
                                     NewsArticle(
-                                        id = "${source.id}_${link.hashCode()}",
+                                        id = "${source.id}_${cleanLink.hashCode()}",
                                         sourceId = source.id,
                                         sourceName = source.name,
                                         sourceWebsiteUrl = source.websiteUrl,
@@ -319,10 +378,10 @@ class NewsFeedService(context: Context) {
                                         title = cleanTitle,
                                         summary = summaryText,
                                         content = bodyText,
-                                        articleUrl = link.trim(),
+                                        articleUrl = cleanLink,
                                         imageUrl = imageUrl,
-                                        publishedLabel = formatRelativeDate(epoch, pubDate),
-                                        publishedEpochMillis = epoch,
+                                        publishedLabel = formatRelativeDate(effectiveEpoch),
+                                        publishedEpochMillis = effectiveEpoch,
                                         author = author.takeIf { it.isNotBlank() }
                                     )
                                 )
@@ -334,45 +393,6 @@ class NewsFeedService(context: Context) {
             }
         } catch (e: Exception) {
             Log.e(TAG, "XML parsing error for ${source.feedUrl}", e)
-        }
-        return articles
-    }
-
-    private fun parseHtmlHeadlines(html: String, source: NewsSource): List<NewsArticle> {
-        val articles = mutableListOf<NewsArticle>()
-        val seenLinks = mutableSetOf<String>()
-        val linkPattern = Pattern.compile(
-            "<a[^>]+href=[\"']([^\"'#]+)[\"'][^>]*>(.*?)</a>",
-            Pattern.CASE_INSENSITIVE or Pattern.DOTALL
-        )
-        val matcher = linkPattern.matcher(html)
-        val baseUri = runCatching { URI(source.websiteUrl) }.getOrNull()
-        val now = System.currentTimeMillis()
-
-        while (matcher.find()) {
-            val rawHref = matcher.group(1).orEmpty().trim()
-            val innerText = stripHtmlSingleLine(matcher.group(2).orEmpty()).trim()
-            if (innerText.length < 20) continue
-            val resolvedUrl = resolveUrl(baseUri, rawHref) ?: continue
-            if (!seenLinks.add(resolvedUrl)) continue
-
-            articles.add(
-                NewsArticle(
-                    id = "${source.id}_${resolvedUrl.hashCode()}",
-                    sourceId = source.id,
-                    sourceName = source.name,
-                    sourceWebsiteUrl = source.websiteUrl,
-                    category = source.category,
-                    title = innerText,
-                    summary = innerText,
-                    content = innerText,
-                    articleUrl = resolvedUrl,
-                    imageUrl = null,
-                    publishedLabel = "ယခုလေးတင်",
-                    publishedEpochMillis = now - (articles.size * 60_000L),
-                    author = null
-                )
-            )
         }
         return articles
     }
@@ -467,8 +487,8 @@ class NewsFeedService(context: Context) {
                 "https://myanmar-now.org/mm/feed/"
             lower.contains("rfa.org/burmese") ->
                 "https://www.rfa.org/burmese/rss2.xml"
-            lower.contains("burmese.voanews.com") ->
-                "https://burmese.voanews.com/api/epiqq"
+            lower.contains("bbc.com/news/technology") ->
+                "https://feeds.bbci.co.uk/news/technology/rss.xml"
             lower.contains("bbc.com/sport") ->
                 "https://feeds.bbci.co.uk/sport/rss.xml"
             lower.contains("bbc.com/news") ->
@@ -500,12 +520,15 @@ class NewsFeedService(context: Context) {
             .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
     }
 
-    private fun parseDateToMillis(dateStr: String): Long {
-        if (dateStr.isBlank()) return System.currentTimeMillis()
+    private fun parseDateToMillisOrZero(dateStr: String): Long {
+        if (dateStr.isBlank()) return 0L
+        val cleaned = dateStr.trim()
         val formats = listOf(
             "EEE, dd MMM yyyy HH:mm:ss Z",
             "EEE, dd MMM yyyy HH:mm:ss zzz",
+            "dd MMM yyyy HH:mm:ss Z",
             "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
             "yyyy-MM-dd'T'HH:mm:ss'Z'",
             "yyyy-MM-dd HH:mm:ss"
         )
@@ -514,17 +537,18 @@ class NewsFeedService(context: Context) {
                 val sdf = SimpleDateFormat(pattern, Locale.ENGLISH).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
                 }
-                val parsed = sdf.parse(dateStr.trim())
+                val parsed = sdf.parse(cleaned)
                 if (parsed != null) return parsed.time
             } catch (_: Exception) {
             }
         }
-        return System.currentTimeMillis()
+        return 0L
     }
 
-    private fun formatRelativeDate(epochMillis: Long, fallback: String): String {
+    private fun formatRelativeDate(epochMillis: Long): String {
+        if (epochMillis <= 0L) return "မကြာသေးမီ"
         val diff = System.currentTimeMillis() - epochMillis
-        if (diff < 0) return "ယခုလေးတင်"
+        if (diff < 0L) return "ယခုလေးတင်"
         val minutes = diff / 60_000L
         val hours = minutes / 60L
         val days = hours / 24L
@@ -533,7 +557,12 @@ class NewsFeedService(context: Context) {
             minutes < 60 -> "$minutes မိနစ်အကြာ"
             hours < 24 -> "$hours နာရီအကြာ"
             days < 7 -> "$days ရက်အကြာ"
-            else -> fallback.ifBlank { "မကြာသေးမီ" }
+            else -> {
+                val fmt = SimpleDateFormat("dd MMM yyyy • HH:mm", Locale.ENGLISH).apply {
+                    timeZone = myanmarTimeZone
+                }
+                "${fmt.format(Date(epochMillis))} MMT"
+            }
         }
     }
 }

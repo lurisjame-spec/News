@@ -38,19 +38,19 @@ object DefaultNewsSources {
             isDefault = true
         ),
         NewsSource(
-            id = "voa_burmese",
-            name = "VOA မြန်မာ",
-            websiteUrl = "https://burmese.voanews.com",
-            feedUrl = "https://burmese.voanews.com/api/epiqq",
-            category = NewsCategory.BURMA,
-            isDefault = true
-        ),
-        NewsSource(
             id = "bbc_world",
             name = "BBC World",
             websiteUrl = "https://www.bbc.com/news/world",
             feedUrl = "https://feeds.bbci.co.uk/news/world/rss.xml",
             category = NewsCategory.WORLD,
+            isDefault = true
+        ),
+        NewsSource(
+            id = "bbc_tech",
+            name = "BBC Technology",
+            websiteUrl = "https://www.bbc.com/news/technology",
+            feedUrl = "https://feeds.bbci.co.uk/news/technology/rss.xml",
+            category = NewsCategory.SPORTS,
             isDefault = true
         ),
         NewsSource(

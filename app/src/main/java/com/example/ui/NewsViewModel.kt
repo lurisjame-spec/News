@@ -24,6 +24,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 private const val TAG = "NewsViewModel"
 
@@ -39,7 +43,7 @@ data class NewsUiState(
     val selectedCategory: NewsCategory = NewsCategory.ALL,
     val selectedSourceId: String? = null,
     val searchQuery: String = "",
-    val readerThemeMode: ReaderThemeMode = ReaderThemeMode.LIGHT_PAPER,
+    val readerThemeMode: ReaderThemeMode = ReaderThemeMode.READ_MODE,
     val readerFontScale: Float = 1.0f,
     val isFullscreenReader: Boolean = false,
     val sources: List<NewsSource> = emptyList(),
@@ -48,6 +52,7 @@ data class NewsUiState(
     val isLoadingFullArticle: Boolean = false,
     val feedStatus: FeedStatus = FeedStatus.Loading,
     val isRefreshing: Boolean = false,
+    val lastUpdatedLabel: String = "",
     val isAddingSource: Boolean = false,
     val addSourceError: String? = null,
     val showAddSourceDialog: Boolean = false,
@@ -187,6 +192,15 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleNightMode() {
+        val next = if (_uiState.value.readerThemeMode == ReaderThemeMode.NIGHT_MODE) {
+            ReaderThemeMode.READ_MODE
+        } else {
+            ReaderThemeMode.NIGHT_MODE
+        }
+        setReaderTheme(next)
+    }
+
     fun adjustReaderFontScale(delta: Float) {
         viewModelScope.launch {
             val next = (_uiState.value.readerFontScale + delta).coerceIn(0.85f, 1.5f)
@@ -236,6 +250,8 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     .distinctBy { it.articleUrl }
                     .sortedByDescending { it.publishedEpochMillis }
 
+                val updatedTime = formatCurrentMyanmarTime()
+
                 _uiState.update {
                     it.copy(
                         articles = allArticles,
@@ -244,12 +260,17 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                         } else {
                             FeedStatus.Ready
                         },
-                        isRefreshing = false
+                        isRefreshing = false,
+                        lastUpdatedLabel = updatedTime
                     )
                 }
 
-                // Quietly pre-warm top 5 articles so opening them is instant
-                prewarmTopArticles(allArticles.take(5))
+                // Quietly pre-warm top 4 articles that need webpage extraction
+                prewarmTopArticles(
+                    allArticles
+                        .filter { it.content.length < 400 }
+                        .take(4)
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -300,15 +321,18 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             article
         }
 
+        // If RSS already supplied rich multi-paragraph text (e.g. Myanmar Now, RFA), no need to scrape
+        val alreadyCompleteFromFeed = initialArticle.content.length >= 450 && initialArticle.content.contains("\n\n")
+
         _uiState.update {
             it.copy(
                 selectedArticle = initialArticle,
-                isLoadingFullArticle = cachedBody == null,
+                isLoadingFullArticle = cachedBody == null && !alreadyCompleteFromFeed,
                 isFullscreenReader = false
             )
         }
 
-        if (cachedBody != null) return
+        if (cachedBody != null || alreadyCompleteFromFeed) return
 
         viewModelScope.launch {
             try {
@@ -412,7 +436,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         isAddingSource = false,
-                        addSourceError = "ဝက်ဘ်ဆိုဒ်သို့ ချိတ်ဆက်၍မရပါ။ URL ကို စစ်ဆေးပြီး ထပ်စမ်းကြည့်ပါ။"
+                        addSourceError = e.message ?: "ဝက်ဘ်ဆိုဒ်သို့ ချိတ်ဆက်၍မရပါ။ RSS URL ကို စစ်ဆေးပါ။"
                     )
                 }
             }
@@ -446,5 +470,12 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissBanner() {
         _uiState.update { it.copy(statusBanner = null) }
+    }
+
+    private fun formatCurrentMyanmarTime(): String {
+        val fmt = SimpleDateFormat("dd MMM • hh:mm a", Locale.ENGLISH).apply {
+            timeZone = TimeZone.getTimeZone("Asia/Yangon")
+        }
+        return "${fmt.format(Date())} MMT"
     }
 }

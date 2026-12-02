@@ -13,9 +13,8 @@ enum class NewsCategory(
 }
 
 enum class ReaderThemeMode(val burmeseName: String) {
-    LIGHT_PAPER("အလင်း (Material Light)"),
-    WARM_SEPIA("စာရွက်ရောင် (Warm Paper)"),
-    UBUNTU_DARK("ညမုဒ် (Ubuntu Dark)")
+    READ_MODE("စာဖတ်မုဒ် (Read Mode)"),
+    NIGHT_MODE("ညမုဒ် (Night Mode)")
 }
 
 @JsonClass(generateAdapter = true)

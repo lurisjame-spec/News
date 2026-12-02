@@ -30,9 +30,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextDecrease
@@ -73,17 +74,12 @@ import coil.compose.SubcomposeAsyncImage
 import com.example.model.NewsArticle
 import com.example.model.ReaderThemeMode
 import com.example.ui.theme.BurmaTeal
-import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.PaperBackground
-import com.example.ui.theme.PaperSurface
 import com.example.ui.theme.UbuntuDarkBackground
 import com.example.ui.theme.UbuntuDarkSurface
 import com.example.ui.theme.UbuntuDarkText
 import com.example.ui.theme.UbuntuDarkTextSecondary
 import com.example.ui.theme.UbuntuMyanmarFamily
 import com.example.ui.theme.UbuntuOrangeDark
-import com.example.ui.theme.WarmPaperAccent
 import com.example.ui.theme.WarmPaperBackground
 import com.example.ui.theme.WarmPaperInk
 import com.example.ui.theme.WarmPaperSecondary
@@ -100,23 +96,15 @@ private data class MaterialReaderColors(
 
 private fun readerColorsFor(mode: ReaderThemeMode): MaterialReaderColors {
     return when (mode) {
-        ReaderThemeMode.LIGHT_PAPER -> MaterialReaderColors(
-            background = PaperBackground,
-            surface = PaperSurface,
-            title = InkPrimary,
-            body = InkPrimary,
-            muted = InkSecondary,
-            accent = BurmaTeal
-        )
-        ReaderThemeMode.WARM_SEPIA -> MaterialReaderColors(
+        ReaderThemeMode.READ_MODE -> MaterialReaderColors(
             background = WarmPaperBackground,
             surface = WarmPaperSurface,
             title = WarmPaperInk,
             body = WarmPaperInk,
             muted = WarmPaperSecondary,
-            accent = WarmPaperAccent
+            accent = BurmaTeal
         )
-        ReaderThemeMode.UBUNTU_DARK -> MaterialReaderColors(
+        ReaderThemeMode.NIGHT_MODE -> MaterialReaderColors(
             background = UbuntuDarkBackground,
             surface = UbuntuDarkSurface,
             title = UbuntuDarkText,
@@ -284,7 +272,7 @@ fun ArticleReaderScreen(
                             .widthIn(max = 760.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Reader Theme & Font Controls (Material 3 chips)
+                        // Only Read Mode & Night Mode + Font Size controls
                         if (!isFullscreen) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
@@ -292,70 +280,68 @@ fun ArticleReaderScreen(
                                 tonalElevation = 1.dp,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "စာဖတ်မုဒ် အရောင်နှင့် စာလုံးအရွယ်",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colors.muted
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = readerThemeMode == ReaderThemeMode.READ_MODE,
+                                            onClick = { onSelectTheme(ReaderThemeMode.READ_MODE) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.MenuBook,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            },
+                                            label = { Text("စာဖတ်မုဒ်") },
+                                            modifier = Modifier.testTag("reader_theme_read_mode")
                                         )
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            IconButton(
-                                                onClick = { onAdjustFontScale(-0.1f) },
-                                                modifier = Modifier.testTag("reader_font_decrease")
-                                            ) {
+                                        FilterChip(
+                                            selected = readerThemeMode == ReaderThemeMode.NIGHT_MODE,
+                                            onClick = { onSelectTheme(ReaderThemeMode.NIGHT_MODE) },
+                                            leadingIcon = {
                                                 Icon(
-                                                    imageVector = Icons.Default.TextDecrease,
-                                                    contentDescription = "စာလုံးသေးရန်",
-                                                    tint = colors.title,
-                                                    modifier = Modifier.size(18.dp)
+                                                    imageVector = Icons.Default.DarkMode,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
                                                 )
-                                            }
-                                            Text(
-                                                text = "${(fontScale * 100).toInt()}%",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.accent
-                                            )
-                                            IconButton(
-                                                onClick = { onAdjustFontScale(0.1f) },
-                                                modifier = Modifier.testTag("reader_font_increase")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.TextIncrease,
-                                                    contentDescription = "စာလုံးကြီးရန်",
-                                                    tint = colors.title,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
+                                            },
+                                            label = { Text("ညမုဒ်") },
+                                            modifier = Modifier.testTag("reader_theme_night_mode")
+                                        )
                                     }
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        ReaderThemeMode.entries.forEach { mode ->
-                                            FilterChip(
-                                                selected = readerThemeMode == mode,
-                                                onClick = { onSelectTheme(mode) },
-                                                label = {
-                                                    Text(
-                                                        text = when (mode) {
-                                                            ReaderThemeMode.LIGHT_PAPER -> "အလင်း"
-                                                            ReaderThemeMode.WARM_SEPIA -> "စာရွက်"
-                                                            ReaderThemeMode.UBUNTU_DARK -> "ညမုဒ်"
-                                                        },
-                                                        style = MaterialTheme.typography.labelSmall
-                                                    )
-                                                },
-                                                modifier = Modifier.testTag("reader_theme_${mode.name.lowercase()}")
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { onAdjustFontScale(-0.1f) },
+                                            modifier = Modifier.testTag("reader_font_decrease")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.TextDecrease,
+                                                contentDescription = "စာလုံးသေးရန်",
+                                                tint = colors.title,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "${(fontScale * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.accent
+                                        )
+                                        IconButton(
+                                            onClick = { onAdjustFontScale(0.1f) },
+                                            modifier = Modifier.testTag("reader_font_increase")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.TextIncrease,
+                                                contentDescription = "စာလုံးကြီးရန်",
+                                                tint = colors.title,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
@@ -363,7 +349,6 @@ fun ArticleReaderScreen(
                             }
                         }
 
-                        // Cover Image (if provided)
                         if (!article.imageUrl.isNullOrBlank()) {
                             SubcomposeAsyncImage(
                                 model = article.imageUrl,
@@ -376,7 +361,6 @@ fun ArticleReaderScreen(
                             )
                         }
 
-                        // Complete Full Website Article Card
                         ElevatedCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(20.dp),
@@ -420,7 +404,6 @@ fun ArticleReaderScreen(
                                     )
                                 }
 
-                                // Full uncropped article text
                                 Text(
                                     text = fullBodyText,
                                     style = MaterialTheme.typography.bodyLarge.copy(
@@ -433,7 +416,6 @@ fun ArticleReaderScreen(
                             }
                         }
 
-                        // Original Webpage Link
                         FilledTonalButton(
                             onClick = {
                                 runCatching {
@@ -455,7 +437,6 @@ fun ArticleReaderScreen(
                             Text("${article.sourceName} မူရင်းစာမျက်နှာတွင် ကြည့်ရန်")
                         }
 
-                        // Developer YODA (603) + Website Credit Footer
                         OutlinedCard(
                             onClick = onOpenCreditsPolicy,
                             shape = RoundedCornerShape(16.dp),
@@ -474,18 +455,18 @@ fun ArticleReaderScreen(
                                     Text(
                                         text = "Credit: ${article.sourceName} (${article.sourceWebsiteUrl})",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = colors.title
                                     )
                                     Text(
                                         text = "Developer: YODA (603) • မူဝါဒနှင့် ခရက်ဒစ်များ",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = colors.accent
                                     )
                                 }
                                 Icon(
                                     imageVector = Icons.Default.Policy,
                                     contentDescription = "မူဝါဒနှင့် ခရက်ဒစ်",
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = colors.accent
                                 )
                             }
                         }
@@ -494,7 +475,6 @@ fun ArticleReaderScreen(
             }
         }
 
-        // Fullscreen Floating Material Dock
         AnimatedVisibility(
             visible = isFullscreen,
             enter = fadeIn(),
@@ -537,15 +517,22 @@ fun ArticleReaderScreen(
                     }
                     IconButton(
                         onClick = {
-                            val entries = ReaderThemeMode.entries
-                            val next = entries[(entries.indexOf(readerThemeMode) + 1) % entries.size]
+                            val next = if (readerThemeMode == ReaderThemeMode.NIGHT_MODE) {
+                                ReaderThemeMode.READ_MODE
+                            } else {
+                                ReaderThemeMode.NIGHT_MODE
+                            }
                             onSelectTheme(next)
                         },
                         modifier = Modifier.testTag("fullscreen_theme_cycle")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Palette,
-                            contentDescription = "အရောင်ပြောင်းရန်",
+                            imageVector = if (readerThemeMode == ReaderThemeMode.NIGHT_MODE) {
+                                Icons.Default.MenuBook
+                            } else {
+                                Icons.Default.DarkMode
+                            },
+                            contentDescription = "စာဖတ်မုဒ် / ညမုဒ် ပြောင်းရန်",
                             tint = colors.accent
                         )
                     }

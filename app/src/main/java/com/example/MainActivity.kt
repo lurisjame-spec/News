@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.NewsCategory
+import com.example.model.ReaderThemeMode
 import com.example.ui.NewsViewModel
 import com.example.ui.components.AddSourceDialog
 import com.example.ui.components.CategorySlideBarContent
@@ -44,18 +45,31 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            BurmaNewsTheme {
-                BurmaNewsApp()
-            }
+            BurmaNewsAppHost()
         }
     }
 }
 
 @Composable
-fun BurmaNewsApp(
+fun BurmaNewsAppHost(
     viewModel: NewsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isNightMode = uiState.readerThemeMode == ReaderThemeMode.NIGHT_MODE
+
+    BurmaNewsTheme(darkTheme = isNightMode) {
+        BurmaNewsApp(
+            uiState = uiState,
+            viewModel = viewModel
+        )
+    }
+}
+
+@Composable
+fun BurmaNewsApp(
+    uiState: com.example.ui.NewsUiState,
+    viewModel: NewsViewModel
+) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -140,7 +154,7 @@ fun BurmaNewsApp(
                                             onOpenDrawer = {},
                                             onSearchChange = { viewModel.updateSearchQuery(it) },
                                             onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
-                                            onOpenCreditsPolicy = { viewModel.openCreditsPolicyDialog() },
+                                            onToggleNightMode = { viewModel.toggleNightMode() },
                                             onArticleClick = { viewModel.openArticle(it) },
                                             onOpenAddWebsite = { viewModel.openAddSourceDialog() },
                                             onDismissBanner = { viewModel.dismissBanner() }
@@ -227,7 +241,7 @@ fun BurmaNewsApp(
                                             onOpenDrawer = { scope.launch { drawerState.open() } },
                                             onSearchChange = { viewModel.updateSearchQuery(it) },
                                             onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
-                                            onOpenCreditsPolicy = { viewModel.openCreditsPolicyDialog() },
+                                            onToggleNightMode = { viewModel.toggleNightMode() },
                                             onArticleClick = { viewModel.openArticle(it) },
                                             onOpenAddWebsite = { viewModel.openAddSourceDialog() },
                                             onDismissBanner = { viewModel.dismissBanner() }
