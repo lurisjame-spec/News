@@ -14,8 +14,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,9 +32,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
@@ -48,10 +51,12 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextDecrease
 import androidx.compose.material.icons.filled.TextIncrease
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -75,7 +80,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -190,9 +194,7 @@ fun ArticleReaderScreen(
         }
     }
 
-    // Track scrollState independently per articleId inside AnimatedContent to avoid shared ScrollState collisions,
-    // while keeping a stable holder ref for the lightweight progress bar & bottom percentage indicator.
-    var activeScrollState by remember { mutableStateOf<ScrollState?>(null) }
+    var activeListState by remember { mutableStateOf<LazyListState?>(null) }
 
     val colors = readerColorsFor(readerThemeMode)
     val fullBodyText = article.content.ifBlank { article.summary }
@@ -201,19 +203,18 @@ fun ArticleReaderScreen(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        event.changes.forEach { change ->
-                            if (!change.isConsumed) {
-                                change.consume()
-                            }
-                        }
-                    }
-                }
-            }
     ) {
+        // Non-interfering sibling shield behind Scaffold prevents taps on empty space from reaching NewsFeedScreen
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+        )
+
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = colors.background,
@@ -334,7 +335,7 @@ fun ArticleReaderScreen(
                             }
 
                             ReaderProgressLabel(
-                                scrollState = activeScrollState,
+                                listState = activeListState,
                                 accentColor = colors.accent
                             )
 
@@ -359,19 +360,12 @@ fun ArticleReaderScreen(
                 }
             }
         ) { innerPadding ->
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .then(if (isFullscreen) Modifier.displayCutoutPadding() else Modifier)
             ) {
-                ReaderTopProgressBar(
-                    isLoadingFullBody = isLoadingFullBody,
-                    scrollState = activeScrollState,
-                    accentColor = colors.accent,
-                    trackColor = colors.surface
-                )
-
                 AnimatedContent(
                     targetState = article,
                     contentKey = { it.id },
@@ -386,12 +380,11 @@ fun ArticleReaderScreen(
                             ) + fadeOut(tween(150)))
                     },
                     label = "reader_article_switch",
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                    modifier = Modifier.fillMaxSize()
                 ) { activeArticle ->
                     ArticleScrollableBody(
                         article = activeArticle,
+                        isLoadingFullBody = isLoadingFullBody,
                         savedReadingProgress = savedReadingProgress,
                         dataSaverEnabled = dataSaverEnabled,
                         readerThemeMode = readerThemeMode,
@@ -401,13 +394,21 @@ fun ArticleReaderScreen(
                         onSelectTheme = onSelectTheme,
                         onAdjustFontScale = onAdjustFontScale,
                         onSaveReadingProgress = onSaveReadingProgress,
-                        onScrollStateReady = { state ->
+                        onListStateReady = { state ->
                             if (activeArticle.id == article.id) {
-                                activeScrollState = state
+                                activeListState = state
                             }
                         }
                     )
                 }
+
+                ReaderTopProgressBar(
+                    isLoadingFullBody = isLoadingFullBody,
+                    listState = activeListState,
+                    accentColor = colors.accent,
+                    trackColor = colors.surface,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             }
         }
 
@@ -530,6 +531,7 @@ fun ArticleReaderScreen(
 @Composable
 private fun ArticleScrollableBody(
     article: NewsArticle,
+    isLoadingFullBody: Boolean,
     savedReadingProgress: Float,
     dataSaverEnabled: Boolean,
     readerThemeMode: ReaderThemeMode,
@@ -539,36 +541,57 @@ private fun ArticleScrollableBody(
     onSelectTheme: (ReaderThemeMode) -> Unit,
     onAdjustFontScale: (Float) -> Unit,
     onSaveReadingProgress: (String, Float) -> Unit,
-    onScrollStateReady: (ScrollState) -> Unit
+    onListStateReady: (LazyListState) -> Unit
 ) {
     val context = LocalContext.current
-    val scrollState = rememberScrollState()
+    val listState = rememberLazyListState()
     var initialRestoreDone by remember(article.id) { mutableStateOf(false) }
 
-    LaunchedEffect(article.id, scrollState) {
-        onScrollStateReady(scrollState)
+    val activeBodyText = article.content.ifBlank { article.summary }
+    val paragraphs = remember(activeBodyText) {
+        activeBodyText
+            .split("\n\n")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
     }
 
-    // Restore scroll position ONCE when opening an article (never snatch scroll while user is reading)
-    LaunchedEffect(article.id, scrollState.maxValue) {
-        if (!initialRestoreDone && scrollState.maxValue > 0) {
-            if (!scrollState.isScrollInProgress && savedReadingProgress in 0.03f..0.96f) {
-                val target = (savedReadingProgress * scrollState.maxValue).roundToInt()
-                scrollState.scrollTo(target.coerceIn(0, scrollState.maxValue))
+    LaunchedEffect(article.id, listState) {
+        onListStateReady(listState)
+    }
+
+    // Cancel auto-restore immediately once user touches/scrolls so downward swipes are never interrupted
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            initialRestoreDone = true
+        }
+    }
+
+    // Restore saved reading position ONCE on initial open when still at top
+    LaunchedEffect(article.id, paragraphs.size) {
+        if (!initialRestoreDone &&
+            paragraphs.size > 1 &&
+            listState.firstVisibleItemIndex == 0 &&
+            listState.firstVisibleItemScrollOffset == 0 &&
+            !listState.isScrollInProgress
+        ) {
+            if (savedReadingProgress in 0.05f..0.96f) {
+                val totalApprox = paragraphs.size + 3
+                val targetIndex = (savedReadingProgress * (totalApprox - 1)).roundToInt()
+                    .coerceIn(0, totalApprox - 1)
+                if (targetIndex > 0) {
+                    listState.scrollToItem(targetIndex)
+                }
             }
             initialRestoreDone = true
         }
     }
 
     LaunchedEffect(article.id) {
-        snapshotFlow {
-            val max = scrollState.maxValue
-            if (max <= 0) 0f else (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
-        }
+        snapshotFlow { computeLazyListProgress(listState) }
             .debounce(800)
             .distinctUntilChanged()
             .collect { progress ->
-                if (initialRestoreDone && !scrollState.isScrollInProgress && progress > 0.02f) {
+                if (initialRestoreDone && !listState.isScrollInProgress && progress > 0.02f) {
                     onSaveReadingProgress(article.id, progress)
                 }
             }
@@ -576,9 +599,8 @@ private fun ArticleScrollableBody(
 
     DisposableEffect(article.id) {
         onDispose {
-            val max = scrollState.maxValue
-            if (max > 0 && initialRestoreDone) {
-                val finalProgress = (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+            if (initialRestoreDone) {
+                val finalProgress = computeLazyListProgress(listState)
                 if (finalProgress > 0.02f) {
                     onSaveReadingProgress(article.id, finalProgress)
                 }
@@ -586,32 +608,30 @@ private fun ArticleScrollableBody(
         }
     }
 
-    val activeBodyText = article.content.ifBlank { article.summary }
-
-    Column(
+    LazyColumn(
+        state = listState,
+        userScrollEnabled = true,
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(
-                start = 16.dp,
-                end = 16.dp,
-                top = if (isFullscreen) 18.dp else 12.dp,
-                bottom = if (isFullscreen) 96.dp else 24.dp
-            ),
+            .testTag("reader_article_body_list"),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = if (isFullscreen) 18.dp else 14.dp,
+            bottom = if (isFullscreen) 96.dp else 36.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 760.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            if (!isFullscreen) {
+        if (!isFullscreen) {
+            item(key = "reader_controls", contentType = "controls") {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = colors.surface,
                     tonalElevation = 1.dp,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 760.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -681,8 +701,10 @@ private fun ArticleScrollableBody(
                     }
                 }
             }
+        }
 
-            if (!dataSaverEnabled && !article.imageUrl.isNullOrBlank()) {
+        if (!dataSaverEnabled && !article.imageUrl.isNullOrBlank()) {
+            item(key = "reader_hero", contentType = "hero") {
                 val heroRequest = remember(article.imageUrl) {
                     ImageRequest.Builder(context)
                         .data(article.imageUrl)
@@ -697,21 +719,26 @@ private fun ArticleScrollableBody(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .widthIn(max = 760.dp)
                         .aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(18.dp))
                         .background(colors.surface)
                 )
             }
+        }
 
+        item(key = "reader_header", contentType = "header") {
             ElevatedCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp),
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.elevatedCardColors(containerColor = colors.surface),
                 elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         text = article.title,
@@ -745,9 +772,25 @@ private fun ArticleScrollableBody(
                             color = colors.muted
                         )
                     }
+                }
+            }
+        }
 
+        itemsIndexed(
+            items = paragraphs,
+            key = { index, _ -> "${article.id}_p_$index" },
+            contentType = { _, _ -> "paragraph" }
+        ) { index, paragraph ->
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surface
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
                     Text(
-                        text = activeBodyText,
+                        text = paragraph,
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontFamily = UbuntuMyanmarFamily,
                             fontSize = (16f * fontScale).sp,
@@ -755,34 +798,94 @@ private fun ArticleScrollableBody(
                         ),
                         color = colors.body
                     )
+                    if (index < paragraphs.lastIndex) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                    }
                 }
             }
         }
+
+        if (isLoadingFullBody) {
+            item(key = "reader_loading_body", contentType = "loading") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 760.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.surface
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = colors.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "သတင်းအပြည့်အစုံ ဆက်လက်ရယူနေပါသည်...",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.muted
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "reader_end_divider", contentType = "end") {
+            HorizontalDivider(
+                modifier = Modifier
+                    .widthIn(max = 760.dp)
+                    .padding(top = 6.dp),
+                color = colors.muted.copy(alpha = 0.2f)
+            )
+        }
     }
+}
+
+private fun computeLazyListProgress(listState: LazyListState): Float {
+    val layoutInfo = listState.layoutInfo
+    val totalItems = layoutInfo.totalItemsCount
+    if (totalItems <= 1) return 0f
+    val visible = layoutInfo.visibleItemsInfo
+    if (visible.isEmpty()) return 0f
+    if (!listState.canScrollForward) return 1f
+    val lastVisible = visible.last()
+    val viewportEnd = layoutInfo.viewportEndOffset
+    val itemFraction = if (lastVisible.size > 0) {
+        ((viewportEnd - lastVisible.offset).toFloat() / lastVisible.size.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    return ((lastVisible.index.toFloat() + itemFraction) / totalItems.toFloat()).coerceIn(0f, 1f)
 }
 
 @Composable
 private fun ReaderTopProgressBar(
     isLoadingFullBody: Boolean,
-    scrollState: ScrollState?,
+    listState: LazyListState?,
     accentColor: Color,
-    trackColor: Color
+    trackColor: Color,
+    modifier: Modifier = Modifier
 ) {
     if (isLoadingFullBody) {
         LinearProgressIndicator(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
             color = accentColor
         )
     } else {
-        val progress by remember(scrollState) {
+        val progress by remember(listState) {
             derivedStateOf {
-                val max = scrollState?.maxValue ?: 0
-                if (max <= 0) 0f else ((scrollState?.value ?: 0).toFloat() / max.toFloat()).coerceIn(0f, 1f)
+                listState?.let { computeLazyListProgress(it) } ?: 0f
             }
         }
         LinearProgressIndicator(
             progress = { progress },
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .height(3.dp),
             color = accentColor,
@@ -793,13 +896,13 @@ private fun ReaderTopProgressBar(
 
 @Composable
 private fun ReaderProgressLabel(
-    scrollState: ScrollState?,
+    listState: LazyListState?,
     accentColor: Color
 ) {
-    val percent by remember(scrollState) {
+    val percent by remember(listState) {
         derivedStateOf {
-            val max = scrollState?.maxValue ?: 0
-            if (max <= 0) 0 else (((scrollState?.value ?: 0).toFloat() / max.toFloat()).coerceIn(0f, 1f) * 100f).roundToInt()
+            val progress = listState?.let { computeLazyListProgress(it) } ?: 0f
+            (progress * 100f).roundToInt()
         }
     }
     Text(

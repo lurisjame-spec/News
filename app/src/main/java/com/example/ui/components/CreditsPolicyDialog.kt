@@ -86,12 +86,12 @@ fun CreditsPolicyDialog(
                             )
                             Column {
                                 Text(
-                                    text = "Developer: YODA (603)",
+                                    text = "Developer: YoDa (603)",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                                 Text(
-                                    text = "Burma News • ဖန်တီးသူ YODA (603)",
+                                    text = "Burma News • ဖန်တီးသူ YoDa (603)",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )

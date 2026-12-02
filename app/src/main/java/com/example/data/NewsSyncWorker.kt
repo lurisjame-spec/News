@@ -42,6 +42,7 @@ class NewsSyncWorker(
                 offlineCache = offlineCache
             )
 
+            prefs.ensureBurmeseOnlyDefaultsMigrated()
             val activeSources = prefs.sourcesFlow.first().filter { it.isEnabled }
             if (activeSources.isEmpty()) return Result.success()
 

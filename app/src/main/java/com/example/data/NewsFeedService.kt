@@ -863,12 +863,22 @@ class NewsFeedService(context: Context) {
                 "https://myanmar-now.org/mm/feed/"
             lower.contains("rfa.org/burmese") ->
                 "https://www.rfa.org/burmese/rss2.xml"
-            lower.contains("bbc.com/news/technology") ->
-                "https://feeds.bbci.co.uk/news/technology/rss.xml"
-            lower.contains("bbc.com/sport") ->
-                "https://feeds.bbci.co.uk/sport/rss.xml"
-            lower.contains("bbc.com/news") ->
-                "https://feeds.bbci.co.uk/news/world/rss.xml"
+            lower.contains("burma.irrawaddy.com") ->
+                "https://burma.irrawaddy.com/feed"
+            lower.contains("mizzimaburmese.com") ->
+                "https://mizzimaburmese.com/feed"
+            lower.contains("yktnews.com") ->
+                "https://yktnews.com/feed"
+            lower.contains("ludunwayoo.com") ->
+                "https://ludunwayoo.com/feed"
+            lower.contains("thanlwintimes.com") ->
+                "https://thanlwintimes.com/feed"
+            lower.contains("kicnews.org") ->
+                "https://kicnews.org/feed"
+            lower.contains("shannews.org") ->
+                "https://burmese.shannews.org/feed"
+            lower.contains("moemaka.com") ->
+                "https://moemaka.com/feeds/posts/default"
             else -> null
         }
     }

@@ -125,8 +125,8 @@ fun AddSourceDialog(
                 ) {
                     val quickSites = listOf(
                         Triple("Eleven Myanmar", "https://elevenmyanmar.com/", NewsCategory.BURMA),
-                        Triple("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", NewsCategory.WORLD),
-                        Triple("The Verge", "https://www.theverge.com/rss/index.xml", NewsCategory.SPORTS)
+                        Triple("BNI မြန်မာ", "https://www.bnionline.net/mm", NewsCategory.BURMA),
+                        Triple("Narinjara မြန်မာ", "https://burmese.narinjara.com", NewsCategory.BURMA)
                     )
                     quickSites.forEach { (qName, qUrl, qCat) ->
                         SuggestionChip(

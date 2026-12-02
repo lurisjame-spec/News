@@ -48,6 +48,7 @@ class SourcePreferencesRepository(private val context: Context) {
         val UNREAD_ONLY_FILTER = booleanPreferencesKey("unread_only_filter")
         val DATA_SAVER_ENABLED = booleanPreferencesKey("data_saver_enabled")
         val LAST_WEEKLY_CLEANUP_MILLIS = longPreferencesKey("last_weekly_cleanup_millis")
+        val BURMESE_ONLY_MIGRATED_V1 = booleanPreferencesKey("burmese_only_migrated_v1")
     }
 
     val sourcesFlow: Flow<List<NewsSource>> = context.newsDataStore.data.map { prefs ->
@@ -113,6 +114,28 @@ class SourcePreferencesRepository(private val context: Context) {
 
     val lastWeeklyCleanupMillisFlow: Flow<Long> = context.newsDataStore.data.map { prefs ->
         prefs[Keys.LAST_WEEKLY_CLEANUP_MILLIS] ?: 0L
+    }
+
+    suspend fun ensureBurmeseOnlyDefaultsMigrated() {
+        context.newsDataStore.edit { prefs ->
+            if (prefs[Keys.BURMESE_ONLY_MIGRATED_V1] == true) return@edit
+            val existing = prefs[Keys.SOURCES_JSON]?.let {
+                runCatching { sourcesAdapter.fromJson(it) }.getOrNull()
+            }
+            val updated = if (existing == null) {
+                DefaultNewsSources.presets
+            } else {
+                val filtered = existing.filterNot { src ->
+                    src.id in DefaultNewsSources.removedEnglishSourceIds ||
+                        src.feedUrl.contains("feeds.bbci.co.uk/news/", ignoreCase = true) ||
+                        src.feedUrl.contains("feeds.bbci.co.uk/sport/", ignoreCase = true)
+                }
+                (filtered + DefaultNewsSources.presets)
+                    .distinctBy { it.feedUrl.trimEnd('/').lowercase() }
+            }
+            prefs[Keys.SOURCES_JSON] = sourcesAdapter.toJson(updated)
+            prefs[Keys.BURMESE_ONLY_MIGRATED_V1] = true
+        }
     }
 
     suspend fun saveSources(sources: List<NewsSource>) {

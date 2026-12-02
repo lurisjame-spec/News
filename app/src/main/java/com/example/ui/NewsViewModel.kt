@@ -45,7 +45,7 @@ import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "NewsViewModel"
-private const val AUTO_UPDATE_INTERVAL_MS = 3L * 60L * 1000L // 3 minutes
+private const val AUTO_UPDATE_INTERVAL_MS = 1L * 60L * 1000L // 1 minute
 private const val SEVEN_DAYS_MILLIS = 7L * 24L * 60L * 60L * 1000L
 
 sealed interface FeedStatus {
@@ -151,6 +151,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         NewsSyncScheduler.schedulePeriodicSync(application.applicationContext)
 
         viewModelScope.launch {
+            prefsRepository.ensureBurmeseOnlyDefaultsMigrated()
             val initialProfile = prefsRepository.profileFlow.first()
             val initialSources = prefsRepository.sourcesFlow.first()
             val initialTheme = prefsRepository.readerThemeFlow.first()
@@ -545,7 +546,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     isOfflineMode = false,
                     feedStatus = if (showFullLoader && it.articles.isEmpty()) FeedStatus.Loading else it.feedStatus,
-                    isRefreshing = true,
+                    isRefreshing = !isAutoUpdate || it.articles.isEmpty(),
                     statusBanner = if (isAutoUpdate) it.statusBanner else null
                 )
             }
@@ -611,7 +612,8 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
                 _uiState.update { state ->
                     val updatedSelected = state.selectedArticle?.let { sel ->
-                        mergedArticles.find { it.id == sel.id } ?: sel
+                        val found = mergedArticles.find { it.id == sel.id }
+                        if (found != null && found.content.length > sel.content.length) found else sel
                     }
                     state.copy(
                         articles = mergedArticles,

@@ -111,7 +111,7 @@ fun CategorySlideBarContent(
                     modifier = Modifier.weight(1f)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.burma_news_icon_1796192262519),
+                        painter = painterResource(id = R.drawable.burma_news_app_icon_1796212149329),
                         contentDescription = "Burma News logo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -294,7 +294,13 @@ fun CategorySlideBarContent(
                     )
                 }
 
-                items(NewsCategory.entries) { category ->
+                val visibleCategories = NewsCategory.entries.filter { category ->
+                    category == NewsCategory.ALL ||
+                        category == NewsCategory.BURMA ||
+                        (articleCounts[category] ?: 0) > 0 ||
+                        sources.any { it.category == category }
+                }
+                items(visibleCategories) { category ->
                     val isSelected = !showSavedOnly && selectedCategory == category && selectedSourceId == null
                     val count = articleCounts[category] ?: 0
                     NavigationDrawerItem(
@@ -493,7 +499,7 @@ fun CategorySlideBarContent(
                             style = MaterialTheme.typography.labelMedium
                         )
                         Text(
-                            text = "Developer: YODA (603)",
+                            text = "Developer: YoDa (603)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )

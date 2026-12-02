@@ -169,7 +169,7 @@ fun NewsFeedScreen(
                             uiState.isOfflineMode -> "အော့ဖ်လိုင်းမုဒ် • ${visibleArticles.size} ပုဒ် (၇ ရက်)"
                             uiState.dataSaverEnabled -> "ဒေတာချွေတာမုဒ် • ${visibleArticles.size} ပုဒ် (၇ ရက်)"
                             uiState.lastUpdatedLabel.isNotBlank() -> "၇ ရက်သတင်း • ${uiState.lastUpdatedLabel}"
-                            else -> "၃မိနစ်တိုင်း အလိုအလျောက် • ၇ ရက်သတင်း"
+                            else -> "၁မိနစ်တိုင်း အလိုအလျောက် • ၇ ရက်သတင်း"
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -246,10 +246,6 @@ fun NewsFeedScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (uiState.isRefreshing) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -544,6 +540,14 @@ fun NewsFeedScreen(
                                     )
                                 }
                             }
+                        }
+
+                        if (uiState.isRefreshing) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopCenter)
+                            )
                         }
                     }
                 }

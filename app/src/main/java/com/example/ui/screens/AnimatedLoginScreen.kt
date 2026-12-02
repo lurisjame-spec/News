@@ -101,7 +101,7 @@ fun AnimatedLoginScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.burma_news_icon_1796192262519),
+                        painter = painterResource(id = R.drawable.burma_news_app_icon_1796212149329),
                         contentDescription = "Burma News logo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -115,14 +115,14 @@ fun AnimatedLoginScreen(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "မြန်မာ့သတင်းနှင့် နိုင်ငံတကာသတင်းများကို ရှင်းလင်းမြန်ဆန်စွာ ဖတ်ရှုပါ",
+                        text = "မြန်မာဘာသာ သတင်းဌာနများကို ရှင်းလင်းမြန်ဆန်စွာ ဖတ်ရှုပါ",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                     AssistChip(
                         onClick = onOpenPolicy,
-                        label = { Text("Developer: YODA (603)") },
+                        label = { Text("Developer: YoDa (603)") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Code,
