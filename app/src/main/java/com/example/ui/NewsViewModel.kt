@@ -63,6 +63,7 @@ data class NewsUiState(
     val selectedSourceId: String? = null,
     val showSavedOnly: Boolean = false,
     val showUnreadOnly: Boolean = false,
+    val showSuggestedOnly: Boolean = false,
     val dataSaverEnabled: Boolean = false,
     val searchQuery: String = "",
     val readerThemeMode: ReaderThemeMode = ReaderThemeMode.READ_MODE,
@@ -92,7 +93,7 @@ data class NewsUiState(
         get() {
             val query = searchQuery.trim()
             val baseList = if (showSavedOnly) savedArticles else articles
-            return baseList.filter { article ->
+            val filtered = baseList.filter { article ->
                 val categoryMatches = showSavedOnly ||
                     selectedCategory == NewsCategory.ALL ||
                     article.category == selectedCategory
@@ -105,7 +106,122 @@ data class NewsUiState(
                     article.sourceName.contains(query, ignoreCase = true)
                 categoryMatches && sourceMatches && unreadMatches && queryMatches
             }
+            return if (showSuggestedOnly && !showSavedOnly) {
+                rankSuggestedFeed(filtered)
+            } else {
+                filtered
+            }
         }
+
+    val suggestedSearchTopics: List<String>
+        get() {
+            if (articles.isEmpty()) return emptyList()
+            val sourceChips = articles
+                .groupingBy { it.sourceName }
+                .eachCount()
+                .entries
+                .sortedByDescending { it.value }
+                .map { it.key }
+                .take(4)
+
+            val stopWords = setOf(
+                "မြန်မာ", "သတင်း", "အတွက်", "နှင့်", "တွင်", "များ", "ဖြစ်", "သည်",
+                "the", "and", "for", "with", "from", "that", "this", "news", "myanmar"
+            )
+            val keywordChips = articles
+                .take(40)
+                .flatMap { extractTopicTokens(it.title) }
+                .filter { it.lowercase() !in stopWords && it.length >= 4 }
+                .groupingBy { it }
+                .eachCount()
+                .entries
+                .filter { it.value >= 2 }
+                .sortedByDescending { it.value }
+                .map { it.key }
+                .take(5)
+
+            return (keywordChips + sourceChips).distinct().take(7)
+        }
+
+    fun suggestedArticlesFor(current: NewsArticle, limit: Int = 4): List<NewsArticle> {
+        val currentTokens = extractTopicTokens(current.title)
+        val now = System.currentTimeMillis()
+        return articles
+            .asSequence()
+            .filter { it.id != current.id }
+            .map { candidate ->
+                val candidateTokens = extractTopicTokens(candidate.title)
+                val overlap = currentTokens.count { it in candidateTokens }
+                val unreadScore = if (candidate.id !in readArticleIds) 4 else 0
+                val sameCategoryScore = if (candidate.category == current.category) 2 else 0
+                val differentSourceScore = if (candidate.sourceId != current.sourceId) 1 else 0
+                val ageHours = ((now - candidate.publishedEpochMillis).coerceAtLeast(0L)) / 3_600_000L
+                val recencyScore = when {
+                    ageHours <= 12L -> 3
+                    ageHours <= 36L -> 2
+                    else -> 0
+                }
+                val totalScore = (overlap * 5) + unreadScore + sameCategoryScore + differentSourceScore + recencyScore
+                candidate to totalScore
+            }
+            .sortedWith(
+                compareByDescending<Pair<NewsArticle, Int>> { it.second }
+                    .thenByDescending { it.first.publishedEpochMillis }
+            )
+            .map { it.first }
+            .take(limit)
+            .toList()
+    }
+
+    private fun rankSuggestedFeed(candidates: List<NewsArticle>): List<NewsArticle> {
+        if (candidates.isEmpty()) return candidates
+        val now = System.currentTimeMillis()
+        val preferredSourceIds = (articles.filter { it.id in readArticleIds } + savedArticles)
+            .groupingBy { it.sourceId }
+            .eachCount()
+        val preferredTokens = (articles.filter { it.id in readArticleIds }.take(15) + savedArticles.take(15))
+            .flatMap { extractTopicTokens(it.title) }
+            .toSet()
+
+        val scored = candidates.map { article ->
+            val unreadScore = if (article.id !in readArticleIds) 6 else 0
+            val sourceAffinity = (preferredSourceIds[article.sourceId] ?: 0).coerceAtMost(4)
+            val topicOverlap = extractTopicTokens(article.title).count { it in preferredTokens }.coerceAtMost(3) * 3
+            val ageHours = ((now - article.publishedEpochMillis).coerceAtLeast(0L)) / 3_600_000L
+            val freshnessScore = when {
+                ageHours <= 6L -> 5
+                ageHours <= 24L -> 3
+                ageHours <= 48L -> 1
+                else -> 0
+            }
+            val score = unreadScore + sourceAffinity + topicOverlap + freshnessScore
+            article to score
+        }.sortedWith(
+            compareByDescending<Pair<NewsArticle, Int>> { it.second }
+                .thenByDescending { it.first.publishedEpochMillis }
+        )
+
+        // Interleave slightly across sources so top suggestions aren't dominated by a single website
+        val remaining = scored.map { it.first }.toMutableList()
+        val result = mutableListOf<NewsArticle>()
+        var lastSourceId: String? = null
+        while (remaining.isNotEmpty()) {
+            val pickIndex = remaining.indexOfFirst { it.sourceId != lastSourceId }.takeIf { it >= 0 } ?: 0
+            val chosen = remaining.removeAt(pickIndex)
+            result.add(chosen)
+            lastSourceId = chosen.sourceId
+        }
+        return result
+    }
+
+    private fun extractTopicTokens(text: String): Set<String> {
+        return text
+            .split(Regex("[\\s\\p{Punct}၊။“”‘’•—–()\\[\\]]+"))
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.length >= 3 }
+            .toSet()
+    }
 
     val unreadCountInFeed: Int
         get() = articles.count { it.id !in readArticleIds }
@@ -324,7 +440,8 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedCategory = category,
                 selectedSourceId = null,
-                showSavedOnly = false
+                showSavedOnly = false,
+                showSuggestedOnly = false
             )
         }
     }
@@ -334,7 +451,8 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedSourceId = sourceId,
                 selectedCategory = if (sourceId != null) NewsCategory.ALL else it.selectedCategory,
-                showSavedOnly = false
+                showSavedOnly = false,
+                showSuggestedOnly = false
             )
         }
     }
@@ -343,7 +461,18 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 showSavedOnly = enabled,
+                showSuggestedOnly = if (enabled) false else it.showSuggestedOnly,
                 selectedSourceId = if (enabled) null else it.selectedSourceId
+            )
+        }
+    }
+
+    fun toggleSuggestedOnly() {
+        _uiState.update {
+            val next = !it.showSuggestedOnly
+            it.copy(
+                showSuggestedOnly = next,
+                showSavedOnly = if (next) false else it.showSavedOnly
             )
         }
     }

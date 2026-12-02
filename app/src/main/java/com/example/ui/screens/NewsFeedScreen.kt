@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.Recommend
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WarningAmber
@@ -56,6 +57,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -98,6 +100,7 @@ fun NewsFeedScreen(
     onRefresh: () -> Unit,
     onToggleNightMode: () -> Unit,
     onToggleUnreadOnly: () -> Unit,
+    onToggleSuggestedOnly: () -> Unit,
     onToggleSavedOnly: () -> Unit,
     onToggleDataSaver: (Boolean) -> Unit,
     onMarkAllRead: () -> Unit,
@@ -113,6 +116,7 @@ fun NewsFeedScreen(
         uiState.articles,
         uiState.savedArticles,
         uiState.showSavedOnly,
+        uiState.showSuggestedOnly,
         uiState.selectedCategory,
         uiState.selectedSourceId,
         uiState.showUnreadOnly,
@@ -120,6 +124,9 @@ fun NewsFeedScreen(
         uiState.searchQuery
     ) {
         uiState.visibleArticles
+    }
+    val searchTopicSuggestions = remember(uiState.articles) {
+        uiState.suggestedSearchTopics
     }
 
     val activeSourceName = remember(uiState.sources, uiState.selectedSourceId) {
@@ -157,6 +164,7 @@ fun NewsFeedScreen(
                         Text(
                             text = when {
                                 uiState.showSavedOnly -> "သိမ်းဆည်းထားသော"
+                                uiState.showSuggestedOnly -> "သင့်အတွက် အကြံပြု"
                                 activeSourceName != null -> activeSourceName
                                 else -> uiState.selectedCategory.burmeseLabel
                             },
@@ -166,6 +174,7 @@ fun NewsFeedScreen(
                         )
                         val subText = when {
                             uiState.showSavedOnly -> "အော့ဖ်လိုင်းသိမ်းပြီး • ${visibleArticles.size} ပုဒ်"
+                            uiState.showSuggestedOnly -> "စိတ်ဝင်စားမှုအလိုက် အကြံပြု • ${visibleArticles.size} ပုဒ်"
                             uiState.isOfflineMode -> "အော့ဖ်လိုင်းမုဒ် • ${visibleArticles.size} ပုဒ် (၇ ရက်)"
                             uiState.dataSaverEnabled -> "ဒေတာချွေတာမုဒ် • ${visibleArticles.size} ပုဒ် (၇ ရက်)"
                             uiState.lastUpdatedLabel.isNotBlank() -> "၇ ရက်သတင်း • ${uiState.lastUpdatedLabel}"
@@ -254,6 +263,25 @@ fun NewsFeedScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                FilterChip(
+                    selected = uiState.showSuggestedOnly && !uiState.showSavedOnly,
+                    onClick = onToggleSuggestedOnly,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Recommend,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "အကြံပြု",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    },
+                    modifier = Modifier.testTag("filter_suggested_only_chip")
+                )
+
                 FilterChip(
                     selected = uiState.showUnreadOnly,
                     onClick = onToggleUnreadOnly,
@@ -345,27 +373,58 @@ fun NewsFeedScreen(
                 enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
                 exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
             ) {
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = onSearchChange,
-                    placeholder = { Text("သတင်းခေါင်းစဉ် ရှာဖွေရန်...") },
-                    leadingIcon = {
-                        Icon(imageVector = Icons.Default.Search, contentDescription = null)
-                    },
-                    trailingIcon = {
-                        if (uiState.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(imageVector = Icons.Default.Close, contentDescription = "ရှင်းရန်")
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = onSearchChange,
+                        placeholder = { Text("သတင်းခေါင်းစဉ် ရှာဖွေရန်...") },
+                        leadingIcon = {
+                            Icon(imageVector = Icons.Default.Search, contentDescription = null)
+                        },
+                        trailingIcon = {
+                            if (uiState.searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchChange("") }) {
+                                    Icon(imageVector = Icons.Default.Close, contentDescription = "ရှင်းရန်")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("search_news_input")
+                    )
+
+                    if (uiState.searchQuery.isBlank() && searchTopicSuggestions.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "အကြံပြု:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            searchTopicSuggestions.forEach { topic ->
+                                SuggestionChip(
+                                    onClick = { onSearchChange(topic) },
+                                    label = {
+                                        Text(
+                                            text = topic,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("search_suggestion_$topic")
+                                )
                             }
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .testTag("search_news_input")
-                )
+                    }
+                }
             }
 
             AnimatedVisibility(

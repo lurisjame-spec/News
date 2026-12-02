@@ -31,14 +31,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Bookmark
@@ -47,12 +50,11 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Recommend
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextDecrease
 import androidx.compose.material.icons.filled.TextIncrease
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -146,6 +148,7 @@ private fun readerColorsFor(mode: ReaderThemeMode): MaterialReaderColors {
 @Composable
 fun ArticleReaderScreen(
     article: NewsArticle,
+    suggestedArticles: List<NewsArticle>,
     isLoadingFullBody: Boolean,
     isBookmarked: Boolean,
     dataSaverEnabled: Boolean,
@@ -162,6 +165,7 @@ fun ArticleReaderScreen(
     onToggleBookmark: () -> Unit,
     onPreviousArticle: () -> Unit,
     onNextArticle: () -> Unit,
+    onSelectSuggestedArticle: (NewsArticle) -> Unit,
     onSaveReadingProgress: (String, Float) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -384,6 +388,7 @@ fun ArticleReaderScreen(
                 ) { activeArticle ->
                     ArticleScrollableBody(
                         article = activeArticle,
+                        suggestedArticles = suggestedArticles,
                         isLoadingFullBody = isLoadingFullBody,
                         savedReadingProgress = savedReadingProgress,
                         dataSaverEnabled = dataSaverEnabled,
@@ -393,6 +398,7 @@ fun ArticleReaderScreen(
                         colors = colors,
                         onSelectTheme = onSelectTheme,
                         onAdjustFontScale = onAdjustFontScale,
+                        onSelectSuggestedArticle = onSelectSuggestedArticle,
                         onSaveReadingProgress = onSaveReadingProgress,
                         onListStateReady = { state ->
                             if (activeArticle.id == article.id) {
@@ -531,6 +537,7 @@ fun ArticleReaderScreen(
 @Composable
 private fun ArticleScrollableBody(
     article: NewsArticle,
+    suggestedArticles: List<NewsArticle>,
     isLoadingFullBody: Boolean,
     savedReadingProgress: Float,
     dataSaverEnabled: Boolean,
@@ -540,6 +547,7 @@ private fun ArticleScrollableBody(
     colors: MaterialReaderColors,
     onSelectTheme: (ReaderThemeMode) -> Unit,
     onAdjustFontScale: (Float) -> Unit,
+    onSelectSuggestedArticle: (NewsArticle) -> Unit,
     onSaveReadingProgress: (String, Float) -> Unit,
     onListStateReady: (LazyListState) -> Unit
 ) {
@@ -550,7 +558,7 @@ private fun ArticleScrollableBody(
     val activeBodyText = article.content.ifBlank { article.summary }
     val paragraphs = remember(activeBodyText) {
         activeBodyText
-            .split("\n\n")
+            .split(Regex("\\n{2,}"))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
     }
@@ -615,9 +623,9 @@ private fun ArticleScrollableBody(
             .fillMaxSize()
             .testTag("reader_article_body_list"),
         contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = if (isFullscreen) 18.dp else 14.dp,
+            start = 18.dp,
+            end = 18.dp,
+            top = if (isFullscreen) 18.dp else 12.dp,
             bottom = if (isFullscreen) 96.dp else 36.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -728,33 +736,21 @@ private fun ArticleScrollableBody(
         }
 
         item(key = "reader_header", contentType = "header") {
-            ElevatedCard(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 760.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.elevatedCardColors(containerColor = colors.surface),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+                    .widthIn(max = 740.dp)
+                    .padding(top = 4.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = article.title,
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontFamily = UbuntuMyanmarFamily,
-                            fontSize = (22f * fontScale).sp,
-                            lineHeight = (33f * fontScale).sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = colors.title
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.accent.copy(alpha = 0.14f)
                     ) {
                         Text(
                             text = buildString {
@@ -764,15 +760,33 @@ private fun ArticleScrollableBody(
                                 }
                             },
                             style = MaterialTheme.typography.labelMedium,
-                            color = colors.accent
-                        )
-                        Text(
-                            text = article.publishedLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.muted
+                            color = colors.accent,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
+                    Text(
+                        text = article.publishedLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted
+                    )
                 }
+
+                Text(
+                    text = article.title,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = UbuntuMyanmarFamily,
+                        fontSize = (23f * fontScale).sp,
+                        lineHeight = (34f * fontScale).sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = colors.title
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(top = 4.dp),
+                    color = colors.accent.copy(alpha = 0.28f),
+                    thickness = 1.5.dp
+                )
             }
         }
 
@@ -780,58 +794,42 @@ private fun ArticleScrollableBody(
             items = paragraphs,
             key = { index, _ -> "${article.id}_p_$index" },
             contentType = { _, _ -> "paragraph" }
-        ) { index, paragraph ->
-            Surface(
+        ) { _, paragraph ->
+            Text(
+                text = paragraph,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = UbuntuMyanmarFamily,
+                    fontSize = (16.5f * fontScale).sp,
+                    lineHeight = (30f * fontScale).sp
+                ),
+                color = colors.body,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 760.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = colors.surface
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                    Text(
-                        text = paragraph,
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontFamily = UbuntuMyanmarFamily,
-                            fontSize = (16f * fontScale).sp,
-                            lineHeight = (29f * fontScale).sp
-                        ),
-                        color = colors.body
-                    )
-                    if (index < paragraphs.lastIndex) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                    }
-                }
-            }
+                    .widthIn(max = 740.dp)
+                    .padding(horizontal = 2.dp, vertical = 2.dp)
+            )
         }
 
         if (isLoadingFullBody) {
             item(key = "reader_loading_body", contentType = "loading") {
-                Surface(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 760.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.surface
+                        .widthIn(max = 740.dp)
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = colors.accent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "သတင်းအပြည့်အစုံ ဆက်လက်ရယူနေပါသည်...",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.muted
-                        )
-                    }
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = colors.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "သတင်းအပြည့်အစုံ ဆက်လက်ရယူနေပါသည်...",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.muted
+                    )
                 }
             }
         }
@@ -839,10 +837,124 @@ private fun ArticleScrollableBody(
         item(key = "reader_end_divider", contentType = "end") {
             HorizontalDivider(
                 modifier = Modifier
-                    .widthIn(max = 760.dp)
-                    .padding(top = 6.dp),
-                color = colors.muted.copy(alpha = 0.2f)
+                    .fillMaxWidth()
+                    .widthIn(max = 740.dp)
+                    .padding(top = 8.dp),
+                color = colors.muted.copy(alpha = 0.25f)
             )
+        }
+
+        if (suggestedArticles.isNotEmpty()) {
+            item(key = "reader_suggestions_header", contentType = "suggestions_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 740.dp)
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Recommend,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "သင့်အတွက် အကြံပြုသတင်းများ",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.title
+                    )
+                }
+            }
+
+            items(
+                items = suggestedArticles,
+                key = { "suggest_${it.id}" },
+                contentType = { "suggestion_card" }
+            ) { suggested ->
+                Surface(
+                    onClick = { onSelectSuggestedArticle(suggested) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.surface,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 740.dp)
+                        .testTag("suggested_article_${suggested.id}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = suggested.sourceName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.accent
+                                )
+                                Text(
+                                    text = "• ${suggested.publishedLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = suggested.title,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = UbuntuMyanmarFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 22.sp
+                                ),
+                                color = colors.title,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (!dataSaverEnabled && !suggested.imageUrl.isNullOrBlank()) {
+                            val thumbRequest = remember(suggested.imageUrl) {
+                                ImageRequest.Builder(context)
+                                    .data(suggested.imageUrl)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .networkCachePolicy(CachePolicy.ENABLED)
+                                    .crossfade(false)
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = thumbRequest,
+                                contentDescription = suggested.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.background)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "ဖတ်ရှုရန်",
+                                tint = colors.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

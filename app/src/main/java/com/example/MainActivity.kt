@@ -241,6 +241,7 @@ fun BurmaNewsApp(
                                             onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
                                             onToggleNightMode = { viewModel.toggleNightMode() },
                                             onToggleUnreadOnly = { viewModel.toggleUnreadOnly() },
+                                            onToggleSuggestedOnly = { viewModel.toggleSuggestedOnly() },
                                             onToggleSavedOnly = { viewModel.selectSavedOnly(!uiState.showSavedOnly) },
                                             onToggleDataSaver = { viewModel.setDataSaverEnabled(it) },
                                             onMarkAllRead = { viewModel.markAllVisibleAsRead() },
@@ -251,6 +252,9 @@ fun BurmaNewsApp(
                                     }
 
                                     selectedArticle?.let { article ->
+                                        val wideSuggestions = remember(article.id, uiState.articles, uiState.readArticleIds) {
+                                            uiState.suggestedArticlesFor(article)
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .weight(0.55f)
@@ -258,6 +262,7 @@ fun BurmaNewsApp(
                                         ) {
                                             ArticleReaderScreen(
                                                 article = article,
+                                                suggestedArticles = wideSuggestions,
                                                 isLoadingFullBody = uiState.isLoadingFullArticle,
                                                 isBookmarked = article.id in uiState.bookmarkedArticleIds,
                                                 dataSaverEnabled = uiState.dataSaverEnabled,
@@ -274,6 +279,7 @@ fun BurmaNewsApp(
                                                 onToggleBookmark = { viewModel.toggleBookmark(article) },
                                                 onPreviousArticle = { viewModel.openPreviousArticle() },
                                                 onNextArticle = { viewModel.openNextArticle() },
+                                                onSelectSuggestedArticle = { viewModel.openArticle(it) },
                                                 onSaveReadingProgress = { id, progress ->
                                                     viewModel.saveReadingProgress(id, progress)
                                                 },
@@ -345,6 +351,7 @@ fun BurmaNewsApp(
                                             onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
                                             onToggleNightMode = { viewModel.toggleNightMode() },
                                             onToggleUnreadOnly = { viewModel.toggleUnreadOnly() },
+                                            onToggleSuggestedOnly = { viewModel.toggleSuggestedOnly() },
                                             onToggleSavedOnly = { viewModel.selectSavedOnly(!uiState.showSavedOnly) },
                                             onToggleDataSaver = { viewModel.setDataSaverEnabled(it) },
                                             onMarkAllRead = { viewModel.markAllVisibleAsRead() },
@@ -366,8 +373,12 @@ fun BurmaNewsApp(
                                         ) {
                                             val readerArticle = selectedArticle ?: lastRenderedArticle
                                             if (readerArticle != null) {
+                                                val portraitSuggestions = remember(readerArticle.id, uiState.articles, uiState.readArticleIds) {
+                                                    uiState.suggestedArticlesFor(readerArticle)
+                                                }
                                                 ArticleReaderScreen(
                                                     article = readerArticle,
+                                                    suggestedArticles = portraitSuggestions,
                                                     isLoadingFullBody = uiState.isLoadingFullArticle,
                                                     isBookmarked = readerArticle.id in uiState.bookmarkedArticleIds,
                                                     dataSaverEnabled = uiState.dataSaverEnabled,
@@ -384,6 +395,7 @@ fun BurmaNewsApp(
                                                     onToggleBookmark = { viewModel.toggleBookmark(readerArticle) },
                                                     onPreviousArticle = { viewModel.openPreviousArticle() },
                                                     onNextArticle = { viewModel.openNextArticle() },
+                                                    onSelectSuggestedArticle = { viewModel.openArticle(it) },
                                                     onSaveReadingProgress = { id, progress ->
                                                         viewModel.saveReadingProgress(id, progress)
                                                     },
@@ -403,8 +415,12 @@ fun BurmaNewsApp(
                         ) {
                             val fullscreenArticle = selectedArticle ?: lastRenderedArticle
                             if (fullscreenArticle != null) {
+                                val fullscreenSuggestions = remember(fullscreenArticle.id, uiState.articles, uiState.readArticleIds) {
+                                    uiState.suggestedArticlesFor(fullscreenArticle)
+                                }
                                 ArticleReaderScreen(
                                     article = fullscreenArticle,
+                                    suggestedArticles = fullscreenSuggestions,
                                     isLoadingFullBody = uiState.isLoadingFullArticle,
                                     isBookmarked = fullscreenArticle.id in uiState.bookmarkedArticleIds,
                                     dataSaverEnabled = uiState.dataSaverEnabled,
@@ -421,6 +437,7 @@ fun BurmaNewsApp(
                                     onToggleBookmark = { viewModel.toggleBookmark(fullscreenArticle) },
                                     onPreviousArticle = { viewModel.openPreviousArticle() },
                                     onNextArticle = { viewModel.openNextArticle() },
+                                    onSelectSuggestedArticle = { viewModel.openArticle(it) },
                                     onSaveReadingProgress = { id, progress ->
                                         viewModel.saveReadingProgress(id, progress)
                                     },
