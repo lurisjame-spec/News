@@ -26,14 +26,11 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android 36.1 SDK & accept licenses
+      - name: Accept SDK licenses & install Android 36 SDK
         run: |
-          SDKMANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(command -v sdkmanager)"
-          fi
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager "platforms;android-36.1" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -50,24 +47,23 @@ jobs:
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build Release APK & AAB (when signing secrets are configured)
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+      - name: Build APK & AAB
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > my-upload-key.jks
-          gradle assembleRelease bundleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk burma-news-release.apk
-          cp app/build/outputs/bundle/release/app-release.aab burma-news-release.aab
-
-      - name: Build Debug APK & AAB (fallback when release signing secrets are not set)
-        if: ${{ secrets.KEYSTORE_BASE64 == '' || secrets.STORE_PASSWORD == '' || secrets.KEY_PASSWORD == '' }}
-        run: |
-          gradle assembleDebug bundleDebug --no-daemon --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk burma-news-debug.apk
-          cp app/build/outputs/bundle/debug/app-debug.aab burma-news-debug.aab
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            export KEYSTORE_PATH="$PWD/my-upload-key.jks"
+            gradle assembleRelease bundleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk burma-news-release.apk
+            cp app/build/outputs/bundle/release/app-release.aab burma-news-release.aab
+          else
+            gradle assembleDebug bundleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk burma-news-debug.apk
+            cp app/build/outputs/bundle/debug/app-debug.aab burma-news-debug.aab
+          fi
 
       - name: Upload APK & AAB artifacts
         uses: actions/upload-artifact@v4
