@@ -4,16 +4,15 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.BuiltInBurmeseTranslationEngine
 import com.example.data.NewsFeedService
 import com.example.data.SourcePreferencesRepository
-import com.example.data.TranslationRepository
 import com.example.model.NewsArticle
 import com.example.model.NewsCategory
 import com.example.model.NewsSource
 import com.example.model.ReaderProfile
 import com.example.model.ReaderThemeMode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -23,6 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 private const val TAG = "NewsViewModel"
 
@@ -38,8 +39,7 @@ data class NewsUiState(
     val selectedCategory: NewsCategory = NewsCategory.ALL,
     val selectedSourceId: String? = null,
     val searchQuery: String = "",
-    val autoTranslateBurmese: Boolean = true,
-    val readerThemeMode: ReaderThemeMode = ReaderThemeMode.MIDNIGHT_GLASS,
+    val readerThemeMode: ReaderThemeMode = ReaderThemeMode.LIGHT_PAPER,
     val readerFontScale: Float = 1.0f,
     val isFullscreenReader: Boolean = false,
     val sources: List<NewsSource> = emptyList(),
@@ -63,11 +63,7 @@ data class NewsUiState(
                 val sourceMatches = selectedSourceId == null ||
                     article.sourceId == selectedSourceId
                 val queryMatches = query.isEmpty() ||
-                    article.originalTitle.contains(query, ignoreCase = true) ||
-                    article.originalSummary.contains(query, ignoreCase = true) ||
-                    article.originalContent.contains(query, ignoreCase = true) ||
-                    (article.translatedTitle?.contains(query, ignoreCase = true) == true) ||
-                    (article.translatedSummary?.contains(query, ignoreCase = true) == true) ||
+                    article.title.contains(query, ignoreCase = true) ||
                     article.sourceName.contains(query, ignoreCase = true)
                 categoryMatches && sourceMatches && queryMatches
             }
@@ -76,18 +72,18 @@ data class NewsUiState(
 
 class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val translationRepository: TranslationRepository = BuiltInBurmeseTranslationEngine()
-    private val feedService = NewsFeedService(translationRepository)
+    private val feedService = NewsFeedService(application.applicationContext)
     private val prefsRepository = SourcePreferencesRepository(application.applicationContext)
 
     private val _uiState = MutableStateFlow(NewsUiState())
     val uiState: StateFlow<NewsUiState> = _uiState.asStateFlow()
 
+    private var prewarmJob: Job? = null
+
     init {
         viewModelScope.launch {
             val initialProfile = prefsRepository.profileFlow.first()
             val initialSources = prefsRepository.sourcesFlow.first()
-            val initialAutoTranslate = prefsRepository.autoTranslateFlow.first()
             val initialTheme = prefsRepository.readerThemeFlow.first()
             val initialFontScale = prefsRepository.readerFontScaleFlow.first()
 
@@ -96,7 +92,6 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     profile = initialProfile,
                     profileInitialized = true,
                     sources = initialSources,
-                    autoTranslateBurmese = initialAutoTranslate,
                     readerThemeMode = initialTheme,
                     readerFontScale = initialFontScale
                 )
@@ -106,11 +101,6 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             launch {
                 prefsRepository.sourcesFlow.collect { latestSources ->
                     _uiState.update { it.copy(sources = latestSources) }
-                }
-            }
-            launch {
-                prefsRepository.autoTranslateFlow.collect { enabled ->
-                    _uiState.update { it.copy(autoTranslateBurmese = enabled) }
                 }
             }
             launch {
@@ -209,69 +199,6 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isFullscreenReader = fullscreen) }
     }
 
-    fun toggleAutoTranslate(enabled: Boolean) {
-        viewModelScope.launch {
-            prefsRepository.setAutoTranslate(enabled)
-            _uiState.update { it.copy(autoTranslateBurmese = enabled) }
-            if (enabled) {
-                translateExistingArticles()
-            } else {
-                _uiState.update { state ->
-                    state.copy(
-                        articles = state.articles.map { article ->
-                            if (article.isBurmeseNative) article
-                            else article.copy(
-                                translatedTitle = null,
-                                translatedSummary = null,
-                                translatedContent = null,
-                                translationEngineLabel = null
-                            )
-                        },
-                        selectedArticle = state.selectedArticle?.let { sel ->
-                            if (sel.isBurmeseNative) sel
-                            else sel.copy(
-                                translatedTitle = null,
-                                translatedSummary = null,
-                                translatedContent = null,
-                                translationEngineLabel = null
-                            )
-                        }
-                    )
-                }
-            }
-        }
-    }
-
-    private suspend fun translateExistingArticles() {
-        val currentArticles = _uiState.value.articles
-        val updated = coroutineScope {
-            currentArticles.map { article ->
-                async {
-                    if (!article.isBurmeseNative && article.translatedTitle == null) {
-                        val translation = translationRepository.translateSummaryToBurmese(
-                            title = article.originalTitle,
-                            summary = article.originalSummary,
-                            category = article.category
-                        )
-                        article.copy(
-                            translatedTitle = translation.titleMy,
-                            translatedSummary = translation.summaryMy,
-                            translationEngineLabel = translation.engineLabel
-                        )
-                    } else {
-                        article
-                    }
-                }
-            }.awaitAll()
-        }
-        _uiState.update { state ->
-            val updatedSelected = state.selectedArticle?.let { sel ->
-                updated.find { it.id == sel.id } ?: sel
-            }
-            state.copy(articles = updated, selectedArticle = updatedSelected)
-        }
-    }
-
     fun refreshFeeds(showFullLoader: Boolean = false) {
         viewModelScope.launch {
             val activeSources = _uiState.value.sources.filter { it.isEnabled }
@@ -295,12 +222,11 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             try {
-                val autoTranslate = _uiState.value.autoTranslateBurmese
                 val allArticles = coroutineScope {
                     activeSources.map { source ->
                         async {
                             runCatching {
-                                feedService.fetchArticles(source, autoTranslate)
+                                feedService.fetchArticles(source)
                             }.onFailure { err ->
                                 Log.w(TAG, "Source fetch failed for ${source.name}", err)
                             }.getOrDefault(emptyList())
@@ -321,6 +247,9 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                         isRefreshing = false
                     )
                 }
+
+                // Quietly pre-warm top 5 articles so opening them is instant
+                prewarmTopArticles(allArticles.take(5))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -335,41 +264,61 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun prewarmTopArticles(articles: List<NewsArticle>) {
+        prewarmJob?.cancel()
+        if (articles.isEmpty()) return
+        prewarmJob = viewModelScope.launch {
+            val limiter = Semaphore(2)
+            coroutineScope {
+                articles.map { article ->
+                    async {
+                        limiter.withPermit {
+                            runCatching {
+                                val fullText = feedService.fetchFullArticleParagraphs(article.articleUrl)
+                                if (!fullText.isNullOrBlank() && fullText.length > article.content.length) {
+                                    _uiState.update { state ->
+                                        state.copy(
+                                            articles = state.articles.map {
+                                                if (it.id == article.id) it.copy(content = fullText) else it
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+    }
+
     fun openArticle(article: NewsArticle) {
+        val cachedBody = feedService.getCachedFullArticle(article.articleUrl)
+        val initialArticle = if (!cachedBody.isNullOrBlank() && cachedBody.length > article.content.length) {
+            article.copy(content = cachedBody)
+        } else {
+            article
+        }
+
         _uiState.update {
             it.copy(
-                selectedArticle = article,
-                isLoadingFullArticle = true,
+                selectedArticle = initialArticle,
+                isLoadingFullArticle = cachedBody == null,
                 isFullscreenReader = false
             )
         }
+
+        if (cachedBody != null) return
+
         viewModelScope.launch {
             try {
                 val fetchedFullBody = feedService.fetchFullArticleParagraphs(article.articleUrl)
-                val bestOriginalBody = when {
-                    !fetchedFullBody.isNullOrBlank() && fetchedFullBody.length > article.originalContent.length -> fetchedFullBody
-                    else -> article.originalContent
-                }
-
-                val autoTranslate = _uiState.value.autoTranslateBurmese
-                val updatedArticle = if (!article.isBurmeseNative && autoTranslate) {
-                    val translation = translationRepository.translateFullArticleToBurmese(
-                        title = article.originalTitle,
-                        summary = article.originalSummary,
-                        body = bestOriginalBody,
-                        category = article.category
-                    )
-                    article.copy(
-                        originalContent = bestOriginalBody,
-                        translatedTitle = translation.titleMy,
-                        translatedSummary = translation.summaryMy,
-                        translatedContent = translation.bodyMy,
-                        translationEngineLabel = translation.engineLabel
-                    )
+                val bestBody = if (!fetchedFullBody.isNullOrBlank() && fetchedFullBody.length > initialArticle.content.length) {
+                    fetchedFullBody
                 } else {
-                    article.copy(originalContent = bestOriginalBody)
+                    initialArticle.content
                 }
-
+                val updatedArticle = initialArticle.copy(content = bestBody)
                 _uiState.update { state ->
                     state.copy(
                         selectedArticle = if (state.selectedArticle?.id == article.id) updatedArticle else state.selectedArticle,
@@ -427,7 +376,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     name = discovered.name,
                     websiteUrl = discovered.websiteUrl,
                     feedUrl = discovered.feedUrl,
-                    category = if (category == NewsCategory.ALL) NewsCategory.WORLD_POLITICS else category,
+                    category = if (category == NewsCategory.ALL) NewsCategory.BURMA else category,
                     isEnabled = true,
                     isDefault = false
                 )
@@ -452,7 +401,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                         showAddSourceDialog = false,
                         selectedCategory = newSource.category,
                         selectedSourceId = null,
-                        statusBanner = "${newSource.name} ကို ${newSource.category.burmeseLabel} ထဲသို့ ထည့်သွင်းပြီးပါပြီ"
+                        statusBanner = "${newSource.name} ကို ထည့်သွင်းပြီးပါပြီ"
                     )
                 }
                 refreshFeeds(showFullLoader = false)

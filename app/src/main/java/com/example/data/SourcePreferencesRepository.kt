@@ -1,7 +1,6 @@
 package com.example.data
 
 import android.content.Context
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -15,7 +14,7 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.newsDataStore by preferencesDataStore(name = "burma_news_prefs_v2")
+private val Context.newsDataStore by preferencesDataStore(name = "burma_news_prefs_v3")
 
 class SourcePreferencesRepository(private val context: Context) {
 
@@ -29,7 +28,6 @@ class SourcePreferencesRepository(private val context: Context) {
 
     private object Keys {
         val SOURCES_JSON = stringPreferencesKey("news_sources_json")
-        val AUTO_TRANSLATE_BURMESE = booleanPreferencesKey("auto_translate_burmese")
         val READER_PROFILE_JSON = stringPreferencesKey("reader_profile_json")
         val READER_THEME = stringPreferencesKey("reader_theme_mode")
         val READER_FONT_SCALE = floatPreferencesKey("reader_font_scale")
@@ -45,10 +43,6 @@ class SourcePreferencesRepository(private val context: Context) {
         }
     }
 
-    val autoTranslateFlow: Flow<Boolean> = context.newsDataStore.data.map { prefs ->
-        prefs[Keys.AUTO_TRANSLATE_BURMESE] ?: true
-    }
-
     val profileFlow: Flow<ReaderProfile> = context.newsDataStore.data.map { prefs ->
         val json = prefs[Keys.READER_PROFILE_JSON]
         if (json.isNullOrBlank()) {
@@ -61,7 +55,7 @@ class SourcePreferencesRepository(private val context: Context) {
 
     val readerThemeFlow: Flow<ReaderThemeMode> = context.newsDataStore.data.map { prefs ->
         val raw = prefs[Keys.READER_THEME]
-        ReaderThemeMode.entries.find { it.name == raw } ?: ReaderThemeMode.MIDNIGHT_GLASS
+        ReaderThemeMode.entries.find { it.name == raw } ?: ReaderThemeMode.LIGHT_PAPER
     }
 
     val readerFontScaleFlow: Flow<Float> = context.newsDataStore.data.map { prefs ->
@@ -72,12 +66,6 @@ class SourcePreferencesRepository(private val context: Context) {
         val json = sourcesAdapter.toJson(sources)
         context.newsDataStore.edit { prefs ->
             prefs[Keys.SOURCES_JSON] = json
-        }
-    }
-
-    suspend fun setAutoTranslate(enabled: Boolean) {
-        context.newsDataStore.edit { prefs ->
-            prefs[Keys.AUTO_TRANSLATE_BURMESE] = enabled
         }
     }
 

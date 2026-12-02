@@ -1,23 +1,25 @@
 package com.example.data
 
+import android.content.Context
 import android.text.Html
 import android.util.Log
 import android.util.Xml
 import com.example.model.NewsArticle
 import com.example.model.NewsSource
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import okhttp3.Cache
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
+import java.io.File
 import java.io.StringReader
 import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
@@ -29,15 +31,21 @@ data class DiscoveredSource(
     val feedUrl: String
 )
 
-class NewsFeedService(
-    private val translationRepository: TranslationRepository
-) {
+class NewsFeedService(context: Context) {
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .cache(Cache(File(context.cacheDir, "news_http_cache"), 12L * 1024L * 1024L))
+        .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
+
+    // In-memory cache so opening or returning to articles is instant
+    private val fullArticleCache = ConcurrentHashMap<String, String>()
+
+    fun getCachedFullArticle(articleUrl: String): String? = fullArticleCache[articleUrl]
 
     suspend fun discoverWebsiteFeed(rawUrl: String, customName: String?): DiscoveredSource =
         withContext(Dispatchers.IO) {
@@ -112,55 +120,31 @@ class NewsFeedService(
             )
         }
 
-    suspend fun fetchArticles(
-        source: NewsSource,
-        autoTranslate: Boolean
-    ): List<NewsArticle> = withContext(Dispatchers.IO) {
+    suspend fun fetchArticles(source: NewsSource): List<NewsArticle> = withContext(Dispatchers.IO) {
         val raw = fetchText(source.feedUrl) ?: return@withContext emptyList()
-        val parsed = if (looksLikeXmlFeed(raw)) {
+        if (looksLikeXmlFeed(raw)) {
             parseXmlFeed(raw, source)
         } else {
             parseHtmlHeadlines(raw, source)
         }
-
-        coroutineScope {
-            parsed.map { article ->
-                async {
-                    if (!article.isBurmeseNative && autoTranslate) {
-                        val translation = translationRepository.translateSummaryToBurmese(
-                            title = article.originalTitle,
-                            summary = article.originalSummary,
-                            category = source.category
-                        )
-                        article.copy(
-                            translatedTitle = translation.titleMy,
-                            translatedSummary = translation.summaryMy,
-                            translatedContent = if (article.originalContent == article.originalSummary) {
-                                translation.summaryMy
-                            } else {
-                                null
-                            },
-                            translationEngineLabel = translation.engineLabel
-                        )
-                    } else {
-                        article
-                    }
-                }
-            }.awaitAll()
-        }
     }
 
     /**
-     * Fetches the complete article body from the webpage without cropping paragraphs.
+     * Fetches the complete article body from the webpage with caching for fast, smooth reading.
      */
     suspend fun fetchFullArticleParagraphs(articleUrl: String): String? =
         withContext(Dispatchers.IO) {
+            fullArticleCache[articleUrl]?.let { return@withContext it }
+
             val html = fetchText(articleUrl) ?: return@withContext null
             val cleanedHtml = html
                 .replace(Regex("<script[^>]*>.*?</script>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
                 .replace(Regex("<style[^>]*>.*?</style>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+                .replace(Regex("<noscript[^>]*>.*?</noscript>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
                 .replace(Regex("<nav[^>]*>.*?</nav>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+                .replace(Regex("<aside[^>]*>.*?</aside>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
                 .replace(Regex("<footer[^>]*>.*?</footer>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+                .replace(Regex("<form[^>]*>.*?</form>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
 
             val articleSectionMatcher = Pattern.compile(
                 "<(article|main)[^>]*>(.*?)</\\1>",
@@ -174,7 +158,7 @@ class NewsFeedService(
             }
 
             val paragraphPattern = Pattern.compile(
-                "<(p|h2|h3|blockquote)(?:\\s[^>]*)?>(.*?)</\\1>",
+                "<(p|h2|h3|h4|blockquote)(?:\\s[^>]*)?>(.*?)</\\1>",
                 Pattern.CASE_INSENSITIVE or Pattern.DOTALL
             )
             val matcher = paragraphPattern.matcher(targetHtml)
@@ -183,16 +167,22 @@ class NewsFeedService(
 
             while (matcher.find()) {
                 val text = stripHtmlSingleLine(matcher.group(2).orEmpty()).trim()
-                if (text.length >= 25 &&
+                if (text.length >= 16 &&
                     !text.contains("cookie", ignoreCase = true) &&
                     !text.contains("subscribe", ignoreCase = true) &&
                     !text.contains("all rights reserved", ignoreCase = true) &&
+                    !text.contains("privacy policy", ignoreCase = true) &&
                     seen.add(text)
                 ) {
                     paragraphs.add(text)
                 }
             }
-            if (paragraphs.isEmpty()) null else paragraphs.joinToString("\n\n")
+
+            val result = if (paragraphs.isEmpty()) null else paragraphs.joinToString("\n\n")
+            if (result != null) {
+                fullArticleCache[articleUrl] = result
+            }
+            result
         }
 
     private fun fetchText(url: String): String? {
@@ -312,7 +302,6 @@ class NewsFeedService(
                             insideItem = false
                             val cleanTitle = stripHtmlSingleLine(title).trim()
                             if (cleanTitle.isNotBlank() && link.isNotBlank()) {
-                                // Keep full uncropped content and summary
                                 val bodyText = when {
                                     contentEncoded.length >= description.length && contentEncoded.isNotBlank() -> contentEncoded
                                     description.isNotBlank() -> description
@@ -320,8 +309,6 @@ class NewsFeedService(
                                 }
                                 val summaryText = description.ifBlank { bodyText }
                                 val epoch = parseDateToMillis(pubDate)
-                                val isBurmese = translationRepository.containsBurmeseScript(cleanTitle) ||
-                                    translationRepository.containsBurmeseScript(summaryText)
                                 articles.add(
                                     NewsArticle(
                                         id = "${source.id}_${link.hashCode()}",
@@ -329,10 +316,9 @@ class NewsFeedService(
                                         sourceName = source.name,
                                         sourceWebsiteUrl = source.websiteUrl,
                                         category = source.category,
-                                        originalTitle = cleanTitle,
-                                        originalSummary = summaryText,
-                                        originalContent = bodyText,
-                                        isBurmeseNative = isBurmese,
+                                        title = cleanTitle,
+                                        summary = summaryText,
+                                        content = bodyText,
                                         articleUrl = link.trim(),
                                         imageUrl = imageUrl,
                                         publishedLabel = formatRelativeDate(epoch, pubDate),
@@ -366,11 +352,10 @@ class NewsFeedService(
         while (matcher.find()) {
             val rawHref = matcher.group(1).orEmpty().trim()
             val innerText = stripHtmlSingleLine(matcher.group(2).orEmpty()).trim()
-            if (innerText.length < 24) continue
+            if (innerText.length < 20) continue
             val resolvedUrl = resolveUrl(baseUri, rawHref) ?: continue
             if (!seenLinks.add(resolvedUrl)) continue
 
-            val isBurmese = translationRepository.containsBurmeseScript(innerText)
             articles.add(
                 NewsArticle(
                     id = "${source.id}_${resolvedUrl.hashCode()}",
@@ -378,13 +363,12 @@ class NewsFeedService(
                     sourceName = source.name,
                     sourceWebsiteUrl = source.websiteUrl,
                     category = source.category,
-                    originalTitle = innerText,
-                    originalSummary = innerText,
-                    originalContent = innerText,
-                    isBurmeseNative = isBurmese,
+                    title = innerText,
+                    summary = innerText,
+                    content = innerText,
                     articleUrl = resolvedUrl,
                     imageUrl = null,
-                    publishedLabel = "Latest",
+                    publishedLabel = "ယခုလေးတင်",
                     publishedEpochMillis = now - (articles.size * 60_000L),
                     author = null
                 )
@@ -477,17 +461,17 @@ class NewsFeedService(
         return when {
             lower.contains("bbc.com/burmese") || lower.contains("bbc.co.uk/burmese") ->
                 "https://feeds.bbci.co.uk/burmese/rss.xml"
-            lower.contains("burma.irrawaddy.com/category/news") ->
-                "https://burma.irrawaddy.com/category/news/feed"
-            lower.contains("burma.irrawaddy.com") ->
-                "https://burma.irrawaddy.com/feed"
-            lower.contains("irrawaddy.com") ->
-                "https://www.irrawaddy.com/feed"
-            lower.contains("bbc.com/news/technology") ->
-                "https://feeds.bbci.co.uk/news/technology/rss.xml"
+            lower.contains("dvb.no") ->
+                "https://burmese.dvb.no/feed"
+            lower.contains("myanmar-now.org") ->
+                "https://myanmar-now.org/mm/feed/"
+            lower.contains("rfa.org/burmese") ->
+                "https://www.rfa.org/burmese/rss2.xml"
+            lower.contains("burmese.voanews.com") ->
+                "https://burmese.voanews.com/api/epiqq"
             lower.contains("bbc.com/sport") ->
                 "https://feeds.bbci.co.uk/sport/rss.xml"
-            lower.contains("bbc.com/news/world") || lower.contains("bbc.com/news") ->
+            lower.contains("bbc.com/news") ->
                 "https://feeds.bbci.co.uk/news/world/rss.xml"
             else -> null
         }
@@ -546,9 +530,9 @@ class NewsFeedService(
         val days = hours / 24L
         return when {
             minutes < 2 -> "ယခုလေးတင်"
-            minutes < 60 -> "${minutes} မိနစ်အကြာ"
-            hours < 24 -> "${hours} နာရီအကြာ"
-            days < 7 -> "${days} ရက်အကြာ"
+            minutes < 60 -> "$minutes မိနစ်အကြာ"
+            hours < 24 -> "$hours နာရီအကြာ"
+            days < 7 -> "$days ရက်အကြာ"
             else -> fallback.ifBlank { "မကြာသေးမီ" }
         }
     }

@@ -4,19 +4,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,13 +30,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.model.NewsCategory
-import com.example.ui.theme.CyanGlassAccent
-import com.example.ui.theme.DeepObsidian
-import com.example.ui.theme.GlassBorderSubtle
-import com.example.ui.theme.GlassTextMuted
-import com.example.ui.theme.GlassTextPrimary
-import com.example.ui.theme.GlassTextSecondary
-import com.example.ui.theme.RoseAlertAccent
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -55,40 +48,33 @@ fun AddSourceDialog(
     }
 
     Dialog(onDismissRequest = { if (!isLoading) onDismiss() }) {
-        GlassSurface(
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            elevated = true,
-            contentPadding = PaddingValues(20.dp)
+            shape = RoundedCornerShape(24.dp),
+            tonalElevation = 6.dp
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
                     text = "သတင်းဝက်ဘ်ဆိုဒ် အသစ်ထည့်ရန်",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = GlassTextPrimary
+                    style = MaterialTheme.typography.titleLarge
                 )
                 Text(
-                    text = "မည်သည့်သတင်းဝက်ဘ်ဆိုဒ် သို့မဟုတ် RSS လင့်ခ်မဆို ထည့်သွင်းပြီး မြန်မာဘာသာသို့ အလိုအလျောက် ပြန်ဆိုဖတ်ရှုနိုင်ပါသည်။",
+                    text = "မည်သည့် မြန်မာ သို့မဟုတ် နိုင်ငံတကာ သတင်းဝက်ဘ်ဆိုဒ် / RSS လင့်ခ်မဆို ထည့်သွင်းနိုင်ပါသည်။",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = GlassTextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 OutlinedTextField(
                     value = websiteUrl,
                     onValueChange = { websiteUrl = it },
                     label = { Text("ဝက်ဘ်ဆိုဒ် သို့မဟုတ် RSS URL") },
-                    placeholder = { Text("https://www.aljazeera.com") },
+                    placeholder = { Text("https://elevenmyanmar.com/rss.xml") },
                     singleLine = true,
                     enabled = !isLoading,
                     shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CyanGlassAccent,
-                        unfocusedBorderColor = GlassBorderSubtle,
-                        focusedTextColor = GlassTextPrimary,
-                        unfocusedTextColor = GlassTextPrimary,
-                        focusedLabelColor = CyanGlassAccent,
-                        unfocusedLabelColor = GlassTextMuted
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("add_source_url_input")
@@ -98,18 +84,10 @@ fun AddSourceDialog(
                     value = websiteName,
                     onValueChange = { websiteName = it },
                     label = { Text("ဝက်ဘ်ဆိုဒ်အမည် (မထည့်လည်းရသည်)") },
-                    placeholder = { Text("ဥပမာ - Al Jazeera English") },
+                    placeholder = { Text("ဥပမာ - Eleven Myanmar") },
                     singleLine = true,
                     enabled = !isLoading,
                     shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CyanGlassAccent,
-                        unfocusedBorderColor = GlassBorderSubtle,
-                        focusedTextColor = GlassTextPrimary,
-                        unfocusedTextColor = GlassTextPrimary,
-                        focusedLabelColor = CyanGlassAccent,
-                        unfocusedLabelColor = GlassTextMuted
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("add_source_name_input")
@@ -118,51 +96,40 @@ fun AddSourceDialog(
                 Text(
                     text = "သတင်းကဏ္ဍ ရွေးချယ်ရန်",
                     style = MaterialTheme.typography.labelMedium,
-                    color = GlassTextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     selectableCategories.forEach { category ->
-                        val selected = selectedCategory == category
-                        val accent = categoryAccentColor(category)
-                        GlassSurface(
-                            shape = RoundedCornerShape(50),
-                            elevated = selected,
-                            tintColor = if (selected) accent else null,
+                        FilterChip(
+                            selected = selectedCategory == category,
                             onClick = { if (!isLoading) selectedCategory = category },
-                            modifier = Modifier.testTag("add_source_cat_${category.name.lowercase()}"),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = category.burmeseLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) GlassTextPrimary else GlassTextSecondary
-                            )
-                        }
+                            label = { Text(category.burmeseLabel) },
+                            modifier = Modifier.testTag("add_source_cat_${category.name.lowercase()}")
+                        )
                     }
                 }
 
-                // Quick add suggestions
                 Text(
-                    text = "အမြန်ရွေးချယ်ရန် (Quick Add)",
+                    text = "အမြန်ထည့်သွင်းရန်",
                     style = MaterialTheme.typography.labelSmall,
-                    color = GlassTextMuted
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val quickSites = listOf(
-                        Triple("DVB Burmese", "https://burmese.dvb.no/feed", NewsCategory.BURMA),
-                        Triple("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", NewsCategory.WORLD_POLITICS),
-                        Triple("TechCrunch", "https://techcrunch.com/feed/", NewsCategory.TECHNOLOGY)
+                        Triple("Eleven Myanmar", "https://elevenmyanmar.com/rss.xml", NewsCategory.BURMA),
+                        Triple("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", NewsCategory.WORLD),
+                        Triple("BBC Tech", "https://feeds.bbci.co.uk/news/technology/rss.xml", NewsCategory.SPORTS)
                     )
                     quickSites.forEach { (qName, qUrl, qCat) ->
-                        GlassSurface(
-                            shape = RoundedCornerShape(50),
+                        SuggestionChip(
                             onClick = {
                                 if (!isLoading) {
                                     websiteUrl = qUrl
@@ -170,26 +137,20 @@ fun AddSourceDialog(
                                     selectedCategory = qCat
                                 }
                             },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "+ $qName",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CyanGlassAccent
-                            )
-                        }
+                            label = { Text("+ $qName") }
+                        )
                     }
                 }
 
                 if (!errorMessage.isNullOrBlank()) {
                     Text(
                         text = errorMessage,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = RoseAlertAccent
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.size(2.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -200,23 +161,19 @@ fun AddSourceDialog(
                         onClick = onDismiss,
                         enabled = !isLoading
                     ) {
-                        Text("မလုပ်တော့ပါ", color = GlassTextSecondary)
+                        Text("မလုပ်တော့ပါ")
                     }
                     Button(
                         onClick = { onAddWebsite(websiteUrl, websiteName, selectedCategory) },
                         enabled = !isLoading,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CyanGlassAccent,
-                            contentColor = DeepObsidian
-                        ),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.testTag("confirm_add_source_button")
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(
-                                color = DeepObsidian,
                                 strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(18.dp),
+                                color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
                             Text("ထည့်သွင်းမည်")

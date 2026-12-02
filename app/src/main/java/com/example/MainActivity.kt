@@ -13,10 +13,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,17 +29,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.NewsCategory
-import com.example.model.ReaderThemeMode
 import com.example.ui.NewsViewModel
 import com.example.ui.components.AddSourceDialog
 import com.example.ui.components.CategorySlideBarContent
 import com.example.ui.components.CreditsPolicyDialog
-import com.example.ui.components.GlassBackdrop
 import com.example.ui.screens.AnimatedLoginScreen
 import com.example.ui.screens.ArticleReaderScreen
 import com.example.ui.screens.NewsFeedScreen
 import com.example.ui.theme.BurmaNewsTheme
-import com.example.ui.theme.CyanGlassAccent
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -70,19 +68,16 @@ fun BurmaNewsApp(
         }
     }
 
-    val cycleTheme: () -> Unit = {
-        val entries = ReaderThemeMode.entries
-        val next = entries[(entries.indexOf(uiState.readerThemeMode) + 1) % entries.size]
-        viewModel.setReaderTheme(next)
-    }
-
-    GlassBackdrop {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
         if (!uiState.profileInitialized) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = CyanGlassAccent)
+                CircularProgressIndicator()
             }
         } else {
             AnimatedContent(
@@ -102,7 +97,6 @@ fun BurmaNewsApp(
                         ArticleReaderScreen(
                             article = selectedArticle,
                             isLoadingFullBody = uiState.isLoadingFullArticle,
-                            autoTranslateEnabled = uiState.autoTranslateBurmese,
                             readerThemeMode = uiState.readerThemeMode,
                             fontScale = uiState.readerFontScale,
                             isFullscreen = true,
@@ -125,12 +119,8 @@ fun BurmaNewsApp(
                                         selectedSourceId = uiState.selectedSourceId,
                                         sources = uiState.sources,
                                         articleCounts = articleCounts,
-                                        autoTranslateBurmese = uiState.autoTranslateBurmese,
-                                        readerThemeMode = uiState.readerThemeMode,
                                         onSelectCategory = { viewModel.selectCategory(it) },
                                         onSelectSourceFilter = { viewModel.selectSourceFilter(it) },
-                                        onToggleAutoTranslate = { viewModel.toggleAutoTranslate(it) },
-                                        onSelectReaderTheme = { viewModel.setReaderTheme(it) },
                                         onToggleSourceEnabled = { viewModel.toggleSourceEnabled(it) },
                                         onRemoveSource = { viewModel.removeSource(it) },
                                         onOpenAddWebsite = { viewModel.openAddSourceDialog() },
@@ -140,7 +130,7 @@ fun BurmaNewsApp(
 
                                     Box(
                                         modifier = Modifier
-                                            .weight(if (selectedArticle != null) 0.48f else 1f)
+                                            .weight(if (selectedArticle != null) 0.45f else 1f)
                                             .fillMaxHeight()
                                     ) {
                                         NewsFeedScreen(
@@ -148,11 +138,8 @@ fun BurmaNewsApp(
                                             showDrawerButton = false,
                                             selectedArticleId = selectedArticle?.id,
                                             onOpenDrawer = {},
-                                            onSelectCategory = { viewModel.selectCategory(it) },
                                             onSearchChange = { viewModel.updateSearchQuery(it) },
                                             onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
-                                            onToggleAutoTranslate = { viewModel.toggleAutoTranslate(it) },
-                                            onCycleReaderTheme = cycleTheme,
                                             onOpenCreditsPolicy = { viewModel.openCreditsPolicyDialog() },
                                             onArticleClick = { viewModel.openArticle(it) },
                                             onOpenAddWebsite = { viewModel.openAddSourceDialog() },
@@ -163,14 +150,12 @@ fun BurmaNewsApp(
                                     selectedArticle?.let { article ->
                                         Box(
                                             modifier = Modifier
-                                                .weight(0.52f)
+                                                .weight(0.55f)
                                                 .fillMaxHeight()
-                                                .padding(end = 8.dp)
                                         ) {
                                             ArticleReaderScreen(
                                                 article = article,
                                                 isLoadingFullBody = uiState.isLoadingFullArticle,
-                                                autoTranslateEnabled = uiState.autoTranslateBurmese,
                                                 readerThemeMode = uiState.readerThemeMode,
                                                 fontScale = uiState.readerFontScale,
                                                 isFullscreen = false,
@@ -194,8 +179,6 @@ fun BurmaNewsApp(
                                             selectedSourceId = uiState.selectedSourceId,
                                             sources = uiState.sources,
                                             articleCounts = articleCounts,
-                                            autoTranslateBurmese = uiState.autoTranslateBurmese,
-                                            readerThemeMode = uiState.readerThemeMode,
                                             onSelectCategory = {
                                                 viewModel.selectCategory(it)
                                                 scope.launch { drawerState.close() }
@@ -204,8 +187,6 @@ fun BurmaNewsApp(
                                                 viewModel.selectSourceFilter(it)
                                                 scope.launch { drawerState.close() }
                                             },
-                                            onToggleAutoTranslate = { viewModel.toggleAutoTranslate(it) },
-                                            onSelectReaderTheme = { viewModel.setReaderTheme(it) },
                                             onToggleSourceEnabled = { viewModel.toggleSourceEnabled(it) },
                                             onRemoveSource = { viewModel.removeSource(it) },
                                             onOpenAddWebsite = {
@@ -228,7 +209,6 @@ fun BurmaNewsApp(
                                         ArticleReaderScreen(
                                             article = selectedArticle,
                                             isLoadingFullBody = uiState.isLoadingFullArticle,
-                                            autoTranslateEnabled = uiState.autoTranslateBurmese,
                                             readerThemeMode = uiState.readerThemeMode,
                                             fontScale = uiState.readerFontScale,
                                             isFullscreen = false,
@@ -245,11 +225,8 @@ fun BurmaNewsApp(
                                             showDrawerButton = true,
                                             selectedArticleId = null,
                                             onOpenDrawer = { scope.launch { drawerState.open() } },
-                                            onSelectCategory = { viewModel.selectCategory(it) },
                                             onSearchChange = { viewModel.updateSearchQuery(it) },
                                             onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
-                                            onToggleAutoTranslate = { viewModel.toggleAutoTranslate(it) },
-                                            onCycleReaderTheme = cycleTheme,
                                             onOpenCreditsPolicy = { viewModel.openCreditsPolicyDialog() },
                                             onArticleClick = { viewModel.openArticle(it) },
                                             onOpenAddWebsite = { viewModel.openAddSourceDialog() },

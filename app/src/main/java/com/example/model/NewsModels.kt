@@ -6,18 +6,16 @@ enum class NewsCategory(
     val displayName: String,
     val burmeseLabel: String
 ) {
-    ALL("All News", "သတင်းအားလုံး"),
-    BURMA("Burma News", "မြန်မာ့သတင်း"),
-    WORLD_POLITICS("World Politics", "ကမ္ဘာ့နိုင်ငံရေး"),
-    TECHNOLOGY("Technology", "နည်းပညာ"),
-    SPORTS("Sports", "အားကစား")
+    ALL("All", "သတင်းအားလုံး"),
+    BURMA("Myanmar", "မြန်မာ့သတင်း"),
+    WORLD("World", "ကမ္ဘာ့သတင်း"),
+    SPORTS("Sports & Tech", "အားကစားနှင့် နည်းပညာ")
 }
 
-enum class ReaderThemeMode(val burmeseName: String, val englishName: String) {
-    MIDNIGHT_GLASS("ညဉ့်နက် ဖန်သား", "Midnight Glass"),
-    DEEP_OCEAN("ပင်လယ်ပြာ ဖန်သား", "Ocean Glass"),
-    WARM_SEPIA("စာအုပ်ရောင် ဖန်သား", "Sepia Glass"),
-    FROST_LIGHT("အလင်း ဖန်သား", "Frost Light")
+enum class ReaderThemeMode(val burmeseName: String) {
+    LIGHT_PAPER("အလင်း (Material Light)"),
+    WARM_SEPIA("စာရွက်ရောင် (Warm Paper)"),
+    UBUNTU_DARK("ညမုဒ် (Ubuntu Dark)")
 }
 
 @JsonClass(generateAdapter = true)
@@ -45,14 +43,9 @@ data class NewsArticle(
     val sourceName: String,
     val sourceWebsiteUrl: String,
     val category: NewsCategory,
-    val originalTitle: String,
-    val originalSummary: String,
-    val originalContent: String,
-    val translatedTitle: String? = null,
-    val translatedSummary: String? = null,
-    val translatedContent: String? = null,
-    val translationEngineLabel: String? = null,
-    val isBurmeseNative: Boolean,
+    val title: String,
+    val summary: String,
+    val content: String,
     val articleUrl: String,
     val imageUrl: String? = null,
     val publishedLabel: String,
