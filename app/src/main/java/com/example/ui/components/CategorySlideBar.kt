@@ -126,7 +126,7 @@ fun CategorySlideBarContent(
                             maxLines = 1
                         )
                         Text(
-                            text = "မြန်မာသတင်းစုံ",
+                            text = "မြန်မာသတင်းစုံ • v${com.example.BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )

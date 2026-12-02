@@ -91,7 +91,7 @@ fun CreditsPolicyDialog(
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                                 Text(
-                                    text = "Burma News • ဖန်တီးသူ YoDa (603)",
+                                    text = "Burma News v${com.example.BuildConfig.VERSION_NAME} • ဖန်တီးသူ YoDa (603)",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )

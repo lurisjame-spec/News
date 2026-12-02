@@ -18,6 +18,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "NewsSyncWorker"
@@ -52,14 +53,17 @@ class NewsSyncWorker(
             val fetchedRecent = coroutineScope {
                 activeSources.map { source ->
                     async {
-                        runCatching { feedService.fetchArticles(source) }
-                            .onFailure { Log.w(TAG, "Background fetch failed for ${source.name}", it) }
-                            .getOrDefault(emptyList())
+                        withTimeoutOrNull(12_000L) {
+                            runCatching { feedService.fetchArticles(source) }
+                                .onFailure { Log.w(TAG, "Background fetch failed for ${source.name}", it) }
+                                .getOrDefault(emptyList())
+                        } ?: emptyList()
                     }
                 }.awaitAll()
             }.flatten()
                 .filter { it.publishedEpochMillis >= cutoffMillis }
                 .distinctBy { it.articleUrl }
+                .distinctBy { it.id }
                 .sortedByDescending { it.publishedEpochMillis }
 
             if (fetchedRecent.isEmpty()) return Result.success()
@@ -78,12 +82,16 @@ class NewsSyncWorker(
             val finalArticles = if (dataSaverEnabled) {
                 merged
             } else {
-                val limiter = Semaphore(4)
+                val limiter = Semaphore(3)
+                val targetIds = merged
+                    .filter { it.content.length < 450 || !it.content.contains("\n\n") }
+                    .take(40)
+                    .map { it.id }
+                    .toSet()
                 val enriched = coroutineScope {
                     merged.map { article ->
                         async {
-                            val needsFullBody = article.content.length < 450 || !article.content.contains("\n\n")
-                            if (!needsFullBody) return@async article
+                            if (article.id !in targetIds) return@async article
                             limiter.withPermit {
                                 val fullBody = runCatching {
                                     feedService.fetchFullArticleParagraphs(article.articleUrl)

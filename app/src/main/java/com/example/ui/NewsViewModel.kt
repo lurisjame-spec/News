@@ -38,6 +38,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -555,16 +556,19 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 val fetchedRecent = coroutineScope {
                     activeSources.map { source ->
                         async {
-                            runCatching {
-                                feedService.fetchArticles(source)
-                            }.onFailure { err ->
-                                Log.w(TAG, "Source fetch failed for ${source.name}", err)
-                            }.getOrDefault(emptyList())
+                            withTimeoutOrNull(12_000L) {
+                                runCatching {
+                                    feedService.fetchArticles(source)
+                                }.onFailure { err ->
+                                    Log.w(TAG, "Source fetch failed for ${source.name}", err)
+                                }.getOrDefault(emptyList())
+                            } ?: emptyList()
                         }
                     }.awaitAll()
                 }.flatten()
                     .filter { it.publishedEpochMillis >= cutoffMillis }
                     .distinctBy { it.articleUrl }
+                    .distinctBy { it.id }
                     .sortedByDescending { it.publishedEpochMillis }
 
                 val existingMap = _uiState.value.articles.associateBy { it.articleUrl }
@@ -678,12 +682,12 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     imageLoader.enqueue(request)
                 }
 
-            val pendingArticles = articles.filter {
-                it.content.length < 450 || !it.content.contains("\n\n")
-            }
+            val pendingArticles = articles
+                .filter { it.content.length < 450 || !it.content.contains("\n\n") }
+                .take(48)
             if (pendingArticles.isEmpty()) return@launch
 
-            val limiter = Semaphore(4)
+            val limiter = Semaphore(3)
             val resolvedMap = ConcurrentHashMap<String, String>()
 
             coroutineScope {
