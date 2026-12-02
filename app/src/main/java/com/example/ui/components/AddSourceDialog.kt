@@ -2,14 +2,11 @@ package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -30,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.example.model.NewsCategory
 import com.example.ui.theme.CyanGlassAccent
 import com.example.ui.theme.DeepObsidian
 import com.example.ui.theme.GlassBorderSubtle
@@ -39,26 +35,15 @@ import com.example.ui.theme.GlassTextPrimary
 import com.example.ui.theme.GlassTextSecondary
 import com.example.ui.theme.RoseAlertAccent
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddSourceDialog(
     isLoading: Boolean,
     errorMessage: String?,
     onDismiss: () -> Unit,
-    onAddWebsite: (url: String, name: String, category: NewsCategory) -> Unit
+    onAddFacebookPage: (url: String, name: String) -> Unit
 ) {
-    var websiteUrl by remember { mutableStateOf("") }
-    var customName by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(NewsCategory.WORLD_POLITICS) }
-
-    val selectableCategories = remember {
-        listOf(
-            NewsCategory.BURMA,
-            NewsCategory.WORLD_POLITICS,
-            NewsCategory.TECHNOLOGY,
-            NewsCategory.SPORTS
-        )
-    }
+    var pageUrl by remember { mutableStateOf("") }
+    var pageName by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = { if (!isLoading) onDismiss() }) {
         GlassSurface(
@@ -69,21 +54,21 @@ fun AddSourceDialog(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Add News Website",
+                    text = "Add Facebook Page",
                     style = MaterialTheme.typography.titleLarge,
                     color = GlassTextPrimary
                 )
                 Text(
-                    text = "Paste any website or RSS link (e.g. bbc.com/burmese, burma.irrawaddy.com/category/news, techcrunch.com).",
+                    text = "Paste any Facebook page link (e.g. https://www.facebook.com/share/1AJr3PqEPw/) or a Facebook RSS feed URL from RSS.app / RSSHub.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = GlassTextSecondary
                 )
 
                 OutlinedTextField(
-                    value = websiteUrl,
-                    onValueChange = { websiteUrl = it },
-                    label = { Text("Website or RSS URL") },
-                    placeholder = { Text("https://www.bbc.com/burmese") },
+                    value = pageUrl,
+                    onValueChange = { pageUrl = it },
+                    label = { Text("Facebook Page or RSS URL") },
+                    placeholder = { Text("https://www.facebook.com/...") },
                     singleLine = true,
                     enabled = !isLoading,
                     shape = RoundedCornerShape(14.dp),
@@ -101,10 +86,10 @@ fun AddSourceDialog(
                 )
 
                 OutlinedTextField(
-                    value = customName,
-                    onValueChange = { customName = it },
-                    label = { Text("Display Name (optional)") },
-                    placeholder = { Text("Auto-detected from site") },
+                    value = pageName,
+                    onValueChange = { pageName = it },
+                    label = { Text("Page Name (optional)") },
+                    placeholder = { Text("e.g. News Page #2") },
                     singleLine = true,
                     enabled = !isLoading,
                     shape = RoundedCornerShape(14.dp),
@@ -120,70 +105,6 @@ fun AddSourceDialog(
                         .fillMaxWidth()
                         .testTag("add_source_name_input")
                 )
-
-                Text(
-                    text = "Category",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = GlassTextSecondary
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    selectableCategories.forEach { category ->
-                        val isSelected = selectedCategory == category
-                        val accent = categoryAccentColor(category)
-                        GlassSurface(
-                            shape = RoundedCornerShape(50),
-                            elevated = isSelected,
-                            tintColor = if (isSelected) accent else null,
-                            onClick = { if (!isLoading) selectedCategory = category },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = category.displayName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isSelected) accent else GlassTextSecondary
-                            )
-                        }
-                    }
-                }
-
-                // Quick-fill Test Chips
-                Text(
-                    text = "Quick Test Sites",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = GlassTextMuted
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        "TechCrunch" to ("https://techcrunch.com/feed/" to NewsCategory.TECHNOLOGY),
-                        "Al Jazeera" to ("https://www.aljazeera.com/xml/rss/all.xml" to NewsCategory.WORLD_POLITICS),
-                        "DVB Burmese" to ("https://burmese.dvb.no/feed" to NewsCategory.BURMA)
-                    ).forEach { (label, pair) ->
-                        GlassSurface(
-                            shape = RoundedCornerShape(50),
-                            onClick = {
-                                if (!isLoading) {
-                                    websiteUrl = pair.first
-                                    customName = label
-                                    selectedCategory = pair.second
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = "+ $label",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CyanGlassAccent
-                            )
-                        }
-                    }
-                }
 
                 if (!errorMessage.isNullOrBlank()) {
                     Text(
@@ -207,7 +128,7 @@ fun AddSourceDialog(
                         Text("Cancel", color = GlassTextSecondary)
                     }
                     Button(
-                        onClick = { onAddWebsite(websiteUrl, customName, selectedCategory) },
+                        onClick = { onAddFacebookPage(pageUrl, pageName) },
                         enabled = !isLoading,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CyanGlassAccent,
@@ -223,7 +144,7 @@ fun AddSourceDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                         } else {
-                            Text("Add to Feed")
+                            Text("Add Page")
                         }
                     }
                 }

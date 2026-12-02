@@ -15,19 +15,17 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.model.NewsCategory
 import com.example.ui.NewsViewModel
 import com.example.ui.components.AddSourceDialog
 import com.example.ui.components.CategorySlideBarContent
 import com.example.ui.components.GlassBackdrop
 import com.example.ui.screens.ArticleReaderScreen
-import com.example.ui.screens.NewsFeedScreen
+import com.example.ui.screens.FacebookHomeScreen
 import com.example.ui.theme.BurmaNewsTheme
 import kotlinx.coroutines.launch
 
@@ -51,16 +49,6 @@ fun BurmaNewsApp(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    val articleCountsByCategory = remember(uiState.articles) {
-        NewsCategory.entries.associateWith { category ->
-            if (category == NewsCategory.ALL) {
-                uiState.articles.size
-            } else {
-                uiState.articles.count { it.category == category }
-            }
-        }
-    }
-
     GlassBackdrop {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isWideScreen = maxWidth >= 840.dp
@@ -68,17 +56,19 @@ fun BurmaNewsApp(
             if (isWideScreen) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     CategorySlideBarContent(
-                        selectedCategory = uiState.selectedCategory,
-                        selectedSourceId = uiState.selectedSourceId,
-                        sources = uiState.sources,
-                        articleCountsByCategory = articleCountsByCategory,
+                        activeFacebookPage = uiState.activeFacebookPage,
+                        viewMode = uiState.viewMode,
+                        timeFilter = uiState.timeFilter,
+                        facebookPages = uiState.facebookPages,
+                        rssSources = uiState.sources,
                         autoTranslateBurmese = uiState.autoTranslateBurmese,
-                        onSelectCategory = { viewModel.selectCategory(it) },
-                        onSelectSource = { viewModel.selectSourceFilter(it) },
+                        onSelectFacebookPage = { viewModel.selectFacebookPage(it) },
+                        onRemoveFacebookPage = { viewModel.removeFacebookPage(it) },
+                        onSelectViewMode = { viewModel.setViewMode(it) },
+                        onSelectTimeFilter = { viewModel.setTimeFilter(it) },
                         onToggleAutoTranslate = { viewModel.toggleAutoTranslate(it) },
-                        onToggleSourceEnabled = { viewModel.toggleSourceEnabled(it) },
-                        onRemoveSource = { viewModel.removeSource(it) },
-                        onOpenAddWebsite = { viewModel.openAddSourceDialog() }
+                        onRemoveRssSource = { viewModel.removeRssSource(it) },
+                        onOpenAddPage = { viewModel.openAddSourceDialog() }
                     )
 
                     Box(
@@ -86,17 +76,21 @@ fun BurmaNewsApp(
                             .weight(if (uiState.selectedArticle != null) 0.52f else 1f)
                             .fillMaxHeight()
                     ) {
-                        NewsFeedScreen(
+                        FacebookHomeScreen(
                             uiState = uiState,
                             showDrawerButton = false,
                             selectedArticleId = uiState.selectedArticle?.id,
                             onOpenDrawer = {},
-                            onSelectCategory = { viewModel.selectCategory(it) },
-                            onClearSourceFilter = { viewModel.selectSourceFilter(null) },
-                            onUpdateSearch = { viewModel.updateSearchQuery(it) },
-                            onRefresh = { viewModel.refreshFeeds() },
+                            onSelectFacebookPage = { viewModel.selectFacebookPage(it) },
+                            onSelectViewMode = { viewModel.setViewMode(it) },
+                            onToggleTimeFilter = { viewModel.setTimeFilter(it) },
+                            onStartExtracting = { viewModel.setExtractingPosts(true) },
+                            onPostsExtracted = { page, raw ->
+                                viewModel.onExtractedFacebookPosts(page, raw, switchToCards = true)
+                            },
+                            onRefreshRss = { viewModel.refreshRssFeeds() },
                             onArticleClick = { viewModel.openArticle(it) },
-                            onOpenAddWebsite = { viewModel.openAddSourceDialog() },
+                            onOpenAddPage = { viewModel.openAddSourceDialog() },
                             onDismissBanner = { viewModel.dismissBanner() }
                         )
                     }
@@ -110,7 +104,7 @@ fun BurmaNewsApp(
                         ) {
                             ArticleReaderScreen(
                                 article = article,
-                                isLoadingFullBody = uiState.isLoadingFullArticle,
+                                isLoadingFullBody = false,
                                 autoTranslateEnabled = uiState.autoTranslateBurmese,
                                 showBackButton = true,
                                 onBack = { viewModel.closeArticle() }
@@ -123,23 +117,28 @@ fun BurmaNewsApp(
                     drawerState = drawerState,
                     drawerContent = {
                         CategorySlideBarContent(
-                            selectedCategory = uiState.selectedCategory,
-                            selectedSourceId = uiState.selectedSourceId,
-                            sources = uiState.sources,
-                            articleCountsByCategory = articleCountsByCategory,
+                            activeFacebookPage = uiState.activeFacebookPage,
+                            viewMode = uiState.viewMode,
+                            timeFilter = uiState.timeFilter,
+                            facebookPages = uiState.facebookPages,
+                            rssSources = uiState.sources,
                             autoTranslateBurmese = uiState.autoTranslateBurmese,
-                            onSelectCategory = {
-                                viewModel.selectCategory(it)
+                            onSelectFacebookPage = {
+                                viewModel.selectFacebookPage(it)
                                 scope.launch { drawerState.close() }
                             },
-                            onSelectSource = {
-                                viewModel.selectSourceFilter(it)
+                            onRemoveFacebookPage = { viewModel.removeFacebookPage(it) },
+                            onSelectViewMode = {
+                                viewModel.setViewMode(it)
+                                scope.launch { drawerState.close() }
+                            },
+                            onSelectTimeFilter = {
+                                viewModel.setTimeFilter(it)
                                 scope.launch { drawerState.close() }
                             },
                             onToggleAutoTranslate = { viewModel.toggleAutoTranslate(it) },
-                            onToggleSourceEnabled = { viewModel.toggleSourceEnabled(it) },
-                            onRemoveSource = { viewModel.removeSource(it) },
-                            onOpenAddWebsite = {
+                            onRemoveRssSource = { viewModel.removeRssSource(it) },
+                            onOpenAddPage = {
                                 scope.launch { drawerState.close() }
                                 viewModel.openAddSourceDialog()
                             },
@@ -151,23 +150,27 @@ fun BurmaNewsApp(
                     if (selectedArticle != null) {
                         ArticleReaderScreen(
                             article = selectedArticle,
-                            isLoadingFullBody = uiState.isLoadingFullArticle,
+                            isLoadingFullBody = false,
                             autoTranslateEnabled = uiState.autoTranslateBurmese,
                             showBackButton = true,
                             onBack = { viewModel.closeArticle() }
                         )
                     } else {
-                        NewsFeedScreen(
+                        FacebookHomeScreen(
                             uiState = uiState,
                             showDrawerButton = true,
                             selectedArticleId = null,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
-                            onSelectCategory = { viewModel.selectCategory(it) },
-                            onClearSourceFilter = { viewModel.selectSourceFilter(null) },
-                            onUpdateSearch = { viewModel.updateSearchQuery(it) },
-                            onRefresh = { viewModel.refreshFeeds() },
+                            onSelectFacebookPage = { viewModel.selectFacebookPage(it) },
+                            onSelectViewMode = { viewModel.setViewMode(it) },
+                            onToggleTimeFilter = { viewModel.setTimeFilter(it) },
+                            onStartExtracting = { viewModel.setExtractingPosts(true) },
+                            onPostsExtracted = { page, raw ->
+                                viewModel.onExtractedFacebookPosts(page, raw, switchToCards = true)
+                            },
+                            onRefreshRss = { viewModel.refreshRssFeeds() },
                             onArticleClick = { viewModel.openArticle(it) },
-                            onOpenAddWebsite = { viewModel.openAddSourceDialog() },
+                            onOpenAddPage = { viewModel.openAddSourceDialog() },
                             onDismissBanner = { viewModel.dismissBanner() }
                         )
                     }
@@ -180,8 +183,8 @@ fun BurmaNewsApp(
                 isLoading = uiState.isAddingSource,
                 errorMessage = uiState.addSourceError,
                 onDismiss = { viewModel.dismissAddSourceDialog() },
-                onAddWebsite = { url, name, category ->
-                    viewModel.addWebsiteSource(url, name, category)
+                onAddFacebookPage = { url, name ->
+                    viewModel.addFacebookOrFeedSource(url, name)
                 }
             )
         }

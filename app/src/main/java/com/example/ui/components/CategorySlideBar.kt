@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,10 +28,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.RssFeed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,8 +55,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.FacebookPageSource
+import com.example.model.FacebookViewMode
 import com.example.model.NewsCategory
 import com.example.model.NewsSource
+import com.example.model.TimeFilter
 import com.example.ui.theme.AmberSaffronAccent
 import com.example.ui.theme.CyanGlassAccent
 import com.example.ui.theme.DeepObsidian
@@ -69,17 +74,19 @@ import com.example.ui.theme.VioletGlowAccent
 
 @Composable
 fun CategorySlideBarContent(
-    selectedCategory: NewsCategory,
-    selectedSourceId: String?,
-    sources: List<NewsSource>,
-    articleCountsByCategory: Map<NewsCategory, Int>,
+    activeFacebookPage: FacebookPageSource,
+    viewMode: FacebookViewMode,
+    timeFilter: TimeFilter,
+    facebookPages: List<FacebookPageSource>,
+    rssSources: List<NewsSource>,
     autoTranslateBurmese: Boolean,
-    onSelectCategory: (NewsCategory) -> Unit,
-    onSelectSource: (String?) -> Unit,
+    onSelectFacebookPage: (FacebookPageSource) -> Unit,
+    onRemoveFacebookPage: (String) -> Unit,
+    onSelectViewMode: (FacebookViewMode) -> Unit,
+    onSelectTimeFilter: (TimeFilter) -> Unit,
     onToggleAutoTranslate: (Boolean) -> Unit,
-    onToggleSourceEnabled: (String) -> Unit,
-    onRemoveSource: (String) -> Unit,
-    onOpenAddWebsite: () -> Unit,
+    onRemoveRssSource: (String) -> Unit,
+    onOpenAddPage: () -> Unit,
     onCloseDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -133,7 +140,7 @@ fun CategorySlideBarContent(
                         color = GlassTextPrimary
                     )
                     Text(
-                        text = "Glass Reader • MY Auto-Translate",
+                        text = "Facebook Page Reader",
                         style = MaterialTheme.typography.labelSmall,
                         color = CyanGlassAccent
                     )
@@ -153,7 +160,7 @@ fun CategorySlideBarContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Auto-Translate Glass Card
         GlassSurface(
@@ -213,39 +220,57 @@ fun CategorySlideBarContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
                 Text(
-                    text = "CATEGORIES",
+                    text = "POST TIME WINDOW",
                     style = MaterialTheme.typography.labelSmall,
                     color = GlassTextMuted,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp)
                 )
             }
 
-            items(NewsCategory.entries) { category ->
-                val isSelected = selectedSourceId == null && selectedCategory == category
-                val accent = categoryAccentColor(category)
-                val count = articleCountsByCategory[category] ?: 0
-                CategoryDrawerRow(
-                    category = category,
-                    icon = categoryIcon(category),
-                    accentColor = accent,
-                    count = count,
-                    selected = isSelected,
-                    onClick = { onSelectCategory(category) }
-                )
+            items(TimeFilter.entries) { filter ->
+                val selected = timeFilter == filter
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) AmberSaffronAccent.copy(alpha = 0.16f) else Color.Transparent)
+                        .border(
+                            1.dp,
+                            if (selected) AmberSaffronAccent.copy(alpha = 0.45f) else Color.Transparent,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { onSelectTimeFilter(filter) }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Schedule,
+                        contentDescription = filter.label,
+                        tint = if (selected) AmberSaffronAccent else GlassTextMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = filter.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) GlassTextPrimary else GlassTextSecondary
+                    )
+                }
             }
 
             item {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 HorizontalDivider(color = GlassBorderSubtle)
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -254,16 +279,16 @@ fun CategorySlideBarContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "WEBSITES (${sources.count { it.isEnabled }})",
+                        text = "FACEBOOK PAGES (${facebookPages.size})",
                         style = MaterialTheme.typography.labelSmall,
                         color = GlassTextMuted
                     )
                     GlassSurface(
                         shape = RoundedCornerShape(50),
                         tintColor = CyanGlassAccent,
-                        onClick = onOpenAddWebsite,
+                        onClick = onOpenAddPage,
                         modifier = Modifier.testTag("drawer_add_website_button"),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -271,170 +296,137 @@ fun CategorySlideBarContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "Add website",
+                                contentDescription = "Add Facebook page",
                                 tint = CyanGlassAccent,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "Add Site",
+                                text = "Add Page",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = CyanGlassAccent
                             )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
             }
 
-            items(sources, key = { it.id }) { source ->
-                val isSelected = selectedSourceId == source.id
-                SourceDrawerRow(
-                    source = source,
-                    selected = isSelected,
-                    onSelect = { onSelectSource(if (isSelected) null else source.id) },
-                    onToggleEnabled = { onToggleSourceEnabled(source.id) },
-                    onRemove = { onRemoveSource(source.id) }
-                )
+            items(facebookPages, key = { it.id }) { fbPage ->
+                val isSelected = fbPage.id == activeFacebookPage.id && viewMode == FacebookViewMode.LIVE_PAGE
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSelected) VioletGlowAccent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.04f))
+                        .border(
+                            width = 1.dp,
+                            color = if (isSelected) VioletGlowAccent.copy(alpha = 0.50f) else GlassBorderSubtle,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable {
+                            onSelectFacebookPage(fbPage)
+                            onSelectViewMode(FacebookViewMode.LIVE_PAGE)
+                        }
+                        .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(VioletGlowAccent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Forum,
+                            contentDescription = fbPage.name,
+                            tint = VioletGlowAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = fbPage.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = GlassTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = fbPage.pageUrl,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GlassTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (facebookPages.size > 1) {
+                        IconButton(
+                            onClick = { onRemoveFacebookPage(fbPage.id) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "Remove ${fbPage.name}",
+                                tint = GlassTextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
-        }
-    }
-}
 
-@Composable
-private fun CategoryDrawerRow(
-    category: NewsCategory,
-    icon: ImageVector,
-    accentColor: Color,
-    count: Int,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val bgColor = if (selected) accentColor.copy(alpha = 0.18f) else Color.Transparent
-    val borderColor = if (selected) accentColor.copy(alpha = 0.50f) else Color.Transparent
+            if (rssSources.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "FACEBOOK RSS FEEDS (${rssSources.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GlassTextMuted,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    )
+                }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(bgColor)
-            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag("drawer_category_${category.name.lowercase()}")
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(accentColor.copy(alpha = if (selected) 0.25f else 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = category.displayName,
-                    tint = accentColor,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Column {
-                Text(
-                    text = category.displayName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) GlassTextPrimary else GlassTextSecondary
-                )
-                Text(
-                    text = category.burmeseLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) accentColor else GlassTextMuted
-                )
-            }
-        }
-        if (count > 0) {
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (selected) accentColor else GlassTextMuted,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun SourceDrawerRow(
-    source: NewsSource,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onToggleEnabled: () -> Unit,
-    onRemove: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) CyanGlassAccent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f))
-            .border(
-                width = 1.dp,
-                color = if (selected) CyanGlassAccent.copy(alpha = 0.4f) else GlassBorderSubtle,
-                shape = RoundedCornerShape(12.dp)
-            )
-            .clickable(onClick = onSelect)
-            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.Language,
-            contentDescription = source.name,
-            tint = if (source.isEnabled) CyanGlassAccent else GlassTextMuted,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = source.name,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (source.isEnabled) GlassTextPrimary else GlassTextMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = source.category.displayName,
-                style = MaterialTheme.typography.labelSmall,
-                color = GlassTextMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Switch(
-            checked = source.isEnabled,
-            onCheckedChange = { onToggleEnabled() },
-            modifier = Modifier.padding(end = 2.dp),
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = DeepObsidian,
-                checkedTrackColor = CyanGlassAccent
-            )
-        )
-        if (!source.isDefault) {
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = "Remove ${source.name}",
-                    tint = GlassTextMuted,
-                    modifier = Modifier.size(16.dp)
-                )
+                items(rssSources, key = { it.id }) { rss ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .border(1.dp, GlassBorderSubtle, RoundedCornerShape(12.dp))
+                            .clickable { onSelectViewMode(FacebookViewMode.POST_CARDS) }
+                            .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.RssFeed,
+                            contentDescription = rss.name,
+                            tint = CyanGlassAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = rss.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = GlassTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { onRemoveRssSource(rss.id) },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "Remove ${rss.name}",
+                                tint = GlassTextMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
