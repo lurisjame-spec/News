@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,12 +27,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextDecrease
 import androidx.compose.material.icons.filled.TextIncrease
@@ -47,7 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -127,7 +122,6 @@ fun ArticleReaderScreen(
     onSelectTheme: (ReaderThemeMode) -> Unit,
     onAdjustFontScale: (Float) -> Unit,
     onToggleFullscreen: () -> Unit,
-    onOpenCreditsPolicy: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -272,7 +266,6 @@ fun ArticleReaderScreen(
                             .widthIn(max = 760.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Only Read Mode & Night Mode + Font Size controls
                         if (!isFullscreen) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
@@ -412,61 +405,6 @@ fun ArticleReaderScreen(
                                         lineHeight = (29f * fontScale).sp
                                     ),
                                     color = colors.body
-                                )
-                            }
-                        }
-
-                        FilledTonalButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(article.articleUrl)))
-                                }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("open_original_browser_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text("${article.sourceName} မူရင်းစာမျက်နှာတွင် ကြည့်ရန်")
-                        }
-
-                        OutlinedCard(
-                            onClick = onOpenCreditsPolicy,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("reader_credits_policy_card")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Credit: ${article.sourceName} (${article.sourceWebsiteUrl})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.title
-                                    )
-                                    Text(
-                                        text = "Developer: YODA (603) • မူဝါဒနှင့် ခရက်ဒစ်များ",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.accent
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Default.Policy,
-                                    contentDescription = "မူဝါဒနှင့် ခရက်ဒစ်",
-                                    tint = colors.accent
                                 )
                             }
                         }

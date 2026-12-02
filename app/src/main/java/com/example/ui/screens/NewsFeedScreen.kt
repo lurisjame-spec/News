@@ -19,8 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Menu
@@ -34,7 +34,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -78,7 +77,6 @@ fun NewsFeedScreen(
     onRefresh: () -> Unit,
     onToggleNightMode: () -> Unit,
     onArticleClick: (NewsArticle) -> Unit,
-    onOpenAddWebsite: () -> Unit,
     onDismissBanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -117,18 +115,35 @@ fun NewsFeedScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val subText = if (uiState.lastUpdatedLabel.isNotBlank()) {
-                            "၃မိနစ်တိုင်း အလိုအလျောက် • ${uiState.lastUpdatedLabel}"
-                        } else {
-                            "၃မိနစ်တိုင်း အလိုအလျောက် • YODA (603)"
+                        val subText = when {
+                            uiState.isOfflineMode -> "အော့ဖ်လိုင်းမုဒ် • ${visibleArticles.size} ပုဒ် (၃-၄ ရက်)"
+                            uiState.lastUpdatedLabel.isNotBlank() -> "၃-၄ ရက်သတင်း • ${uiState.lastUpdatedLabel}"
+                            else -> "၃မိနစ်တိုင်း အလိုအလျောက် • ၃-၄ ရက်သတင်း"
                         }
-                        Text(
-                            text = subText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (uiState.isOfflineMode) {
+                                Icon(
+                                    imageVector = Icons.Default.CloudOff,
+                                    contentDescription = "အော့ဖ်လိုင်း",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Text(
+                                text = subText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (uiState.isOfflineMode) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 },
                 actions = {
@@ -164,26 +179,6 @@ fun NewsFeedScreen(
                             contentDescription = "သတင်းအသစ်ယူရန်"
                         )
                     }
-                }
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onOpenAddWebsite,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.testTag("fab_add_website"),
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "ဝက်ဘ်ဆိုဒ်အသစ်ထည့်ရန်"
-                    )
-                },
-                text = {
-                    Text(
-                        text = "ဆိုဒ်ထည့်မည်",
-                        style = MaterialTheme.typography.labelLarge
-                    )
                 }
             )
         }
@@ -331,7 +326,7 @@ fun NewsFeedScreen(
                                     style = MaterialTheme.typography.titleMedium
                                 )
                                 Text(
-                                    text = "မီနူးမှ အခြားကဏ္ဍ ရွေးချယ်ပါ သို့မဟုတ် ဆိုဒ်အသစ် ထည့်သွင်းပါ။",
+                                    text = "ဘေးဘားမီနူးမှ အခြားကဏ္ဍ ရွေးချယ်ပါ သို့မဟုတ် ဆိုဒ်အသစ် ထည့်သွင်းပါ။",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -347,18 +342,24 @@ fun NewsFeedScreen(
                                 start = 14.dp,
                                 end = 14.dp,
                                 top = 10.dp,
-                                bottom = 92.dp
+                                bottom = 24.dp
                             ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            items(visibleArticles, key = { it.id }) { article ->
+                            items(
+                                items = visibleArticles,
+                                key = { it.id },
+                                contentType = { "article_header" }
+                            ) { article ->
                                 ArticleHeaderCard(
                                     article = article,
                                     isRead = article.id in uiState.readArticleIds,
                                     isSelected = article.id == selectedArticleId,
                                     onClick = { onArticleClick(article) },
-                                    modifier = Modifier.widthIn(max = 760.dp)
+                                    modifier = Modifier
+                                        .widthIn(max = 760.dp)
+                                        .animateItem()
                                 )
                             }
                         }
@@ -406,7 +407,6 @@ private fun ArticleHeaderCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Top bar: Source, Timestamp, and sharp Read Tag when already read
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -464,7 +464,6 @@ private fun ArticleHeaderCard(
                 }
             }
 
-            // Blurred content area when already read
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

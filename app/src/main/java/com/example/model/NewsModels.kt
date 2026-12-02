@@ -36,6 +36,7 @@ data class ReaderProfile(
     val isSignedIn: Boolean = false
 )
 
+@JsonClass(generateAdapter = true)
 data class NewsArticle(
     val id: String,
     val sourceId: String,

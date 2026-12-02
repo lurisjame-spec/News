@@ -195,7 +195,6 @@ fun BurmaNewsApp(
                             onSelectTheme = { viewModel.setReaderTheme(it) },
                             onAdjustFontScale = { viewModel.adjustReaderFontScale(it) },
                             onToggleFullscreen = { viewModel.setFullscreenReader(false) },
-                            onOpenCreditsPolicy = { viewModel.openCreditsPolicyDialog() },
                             onBack = { viewModel.closeArticle() }
                         )
                     } else {
@@ -236,7 +235,6 @@ fun BurmaNewsApp(
                                             onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
                                             onToggleNightMode = { viewModel.toggleNightMode() },
                                             onArticleClick = { viewModel.openArticle(it) },
-                                            onOpenAddWebsite = { viewModel.openAddSourceDialog() },
                                             onDismissBanner = { viewModel.dismissBanner() }
                                         )
                                     }
@@ -257,7 +255,6 @@ fun BurmaNewsApp(
                                                 onSelectTheme = { viewModel.setReaderTheme(it) },
                                                 onAdjustFontScale = { viewModel.adjustReaderFontScale(it) },
                                                 onToggleFullscreen = { viewModel.setFullscreenReader(true) },
-                                                onOpenCreditsPolicy = { viewModel.openCreditsPolicyDialog() },
                                                 onBack = { viewModel.closeArticle() }
                                             )
                                         }
@@ -313,7 +310,6 @@ fun BurmaNewsApp(
                                             onSelectTheme = { viewModel.setReaderTheme(it) },
                                             onAdjustFontScale = { viewModel.adjustReaderFontScale(it) },
                                             onToggleFullscreen = { viewModel.setFullscreenReader(true) },
-                                            onOpenCreditsPolicy = { viewModel.openCreditsPolicyDialog() },
                                             onBack = { viewModel.closeArticle() }
                                         )
                                     } else {
@@ -326,7 +322,6 @@ fun BurmaNewsApp(
                                             onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
                                             onToggleNightMode = { viewModel.toggleNightMode() },
                                             onArticleClick = { viewModel.openArticle(it) },
-                                            onOpenAddWebsite = { viewModel.openAddSourceDialog() },
                                             onDismissBanner = { viewModel.dismissBanner() }
                                         )
                                     }

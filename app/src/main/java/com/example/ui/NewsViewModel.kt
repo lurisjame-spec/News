@@ -1,12 +1,16 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.DefaultNewsSources
 import com.example.data.NewsFeedService
 import com.example.data.NewsNotificationHelper
+import com.example.data.OfflineArticleCache
 import com.example.data.SourcePreferencesRepository
 import com.example.model.NewsArticle
 import com.example.model.NewsCategory
@@ -35,6 +39,7 @@ import java.util.TimeZone
 
 private const val TAG = "NewsViewModel"
 private const val AUTO_UPDATE_INTERVAL_MS = 3L * 60L * 1000L // 3 minutes
+private const val FOUR_DAYS_MILLIS = 4L * 24L * 60L * 60L * 1000L
 
 sealed interface FeedStatus {
     data object Loading : FeedStatus
@@ -52,6 +57,7 @@ data class NewsUiState(
     val readerFontScale: Float = 1.0f,
     val isFullscreenReader: Boolean = false,
     val notificationsEnabled: Boolean = true,
+    val isOfflineMode: Boolean = false,
     val sources: List<NewsSource> = emptyList(),
     val articles: List<NewsArticle> = emptyList(),
     val readArticleIds: Set<String> = emptySet(),
@@ -86,12 +92,13 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val feedService = NewsFeedService(application.applicationContext)
     private val prefsRepository = SourcePreferencesRepository(application.applicationContext)
+    private val offlineCache = OfflineArticleCache(application.applicationContext)
     private val notificationHelper = NewsNotificationHelper(application.applicationContext)
 
     private val _uiState = MutableStateFlow(NewsUiState())
     val uiState: StateFlow<NewsUiState> = _uiState.asStateFlow()
 
-    private var prewarmJob: Job? = null
+    private var offlineSyncJob: Job? = null
     private var autoUpdateJob: Job? = null
     private var knownArticleUrls: Set<String> = emptySet()
 
@@ -105,6 +112,11 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             val initialNotifications = prefsRepository.notificationsEnabledFlow.first()
             knownArticleUrls = prefsRepository.knownArticleUrlsFlow.first()
 
+            val cachedArticles = offlineCache.loadArticles()
+                .filter { it.sourceId in initialSources.filter { s -> s.isEnabled }.map { s -> s.id }.toSet() }
+
+            val onlineNow = isDeviceOnline()
+
             _uiState.update {
                 it.copy(
                     profile = initialProfile,
@@ -113,11 +125,14 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     readerThemeMode = initialTheme,
                     readerFontScale = initialFontScale,
                     readArticleIds = initialReadIds,
-                    notificationsEnabled = initialNotifications
+                    notificationsEnabled = initialNotifications,
+                    isOfflineMode = !onlineNow,
+                    articles = cachedArticles,
+                    feedStatus = if (cachedArticles.isNotEmpty()) FeedStatus.Ready else FeedStatus.Loading
                 )
             }
 
-            refreshFeeds(showFullLoader = true)
+            refreshFeeds(showFullLoader = cachedArticles.isEmpty())
             startAutoUpdateLoop()
 
             launch {
@@ -265,6 +280,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val activeSources = _uiState.value.sources.filter { it.isEnabled }
             if (activeSources.isEmpty()) {
+                offlineCache.saveArticles(emptyList())
                 _uiState.update {
                     it.copy(
                         articles = emptyList(),
@@ -275,16 +291,39 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
+            val onlineNow = isDeviceOnline()
+            val cutoffMillis = System.currentTimeMillis() - FOUR_DAYS_MILLIS
+            val activeSourceIds = activeSources.map { it.id }.toSet()
+
+            if (!onlineNow) {
+                val cached = offlineCache.loadArticles()
+                    .filter { it.sourceId in activeSourceIds && it.publishedEpochMillis >= cutoffMillis }
+                _uiState.update {
+                    it.copy(
+                        articles = cached,
+                        isOfflineMode = true,
+                        isRefreshing = false,
+                        feedStatus = if (cached.isNotEmpty()) {
+                            FeedStatus.Ready
+                        } else {
+                            FeedStatus.Error("အင်တာနက်ချိတ်ဆက်မှုမရှိပါ။ အွန်လိုင်းချိတ်ဆက်ပြီး သတင်းများကို သိမ်းဆည်းပါ။")
+                        }
+                    )
+                }
+                return@launch
+            }
+
             _uiState.update {
                 it.copy(
-                    feedStatus = if (showFullLoader) FeedStatus.Loading else it.feedStatus,
-                    isRefreshing = !showFullLoader,
+                    isOfflineMode = false,
+                    feedStatus = if (showFullLoader && it.articles.isEmpty()) FeedStatus.Loading else it.feedStatus,
+                    isRefreshing = true,
                     statusBanner = if (isAutoUpdate) it.statusBanner else null
                 )
             }
 
             try {
-                val allArticles = coroutineScope {
+                val fetchedRecent = coroutineScope {
                     activeSources.map { source ->
                         async {
                             runCatching {
@@ -295,21 +334,38 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }.awaitAll()
                 }.flatten()
+                    .filter { it.publishedEpochMillis >= cutoffMillis }
                     .distinctBy { it.articleUrl }
                     .sortedByDescending { it.publishedEpochMillis }
+
+                val existingMap = _uiState.value.articles.associateBy { it.articleUrl }
+
+                // Merge fetched articles with any already-downloaded full offline bodies
+                val mergedArticles = if (fetchedRecent.isNotEmpty()) {
+                    fetchedRecent.map { fresh ->
+                        val existing = existingMap[fresh.articleUrl]
+                        if (existing != null && existing.content.length > fresh.content.length) {
+                            fresh.copy(content = existing.content)
+                        } else {
+                            fresh
+                        }
+                    }
+                } else {
+                    _uiState.value.articles
+                        .filter { it.sourceId in activeSourceIds && it.publishedEpochMillis >= cutoffMillis }
+                }
 
                 val updatedTime = formatCurrentMyanmarTime()
 
                 var bannerMessage = _uiState.value.statusBanner
-                if (allArticles.isNotEmpty()) {
+                if (fetchedRecent.isNotEmpty()) {
                     if (knownArticleUrls.isEmpty()) {
-                        // Seed initial set silently on cold start
-                        knownArticleUrls = allArticles.map { it.articleUrl }.take(450).toSet()
+                        knownArticleUrls = fetchedRecent.map { it.articleUrl }.take(450).toSet()
                         prefsRepository.saveKnownArticleUrls(knownArticleUrls)
                     } else {
-                        val newlyAdded = allArticles.filter { it.articleUrl !in knownArticleUrls }
+                        val newlyAdded = fetchedRecent.filter { it.articleUrl !in knownArticleUrls }
                         if (newlyAdded.isNotEmpty()) {
-                            knownArticleUrls = (allArticles.map { it.articleUrl } + knownArticleUrls)
+                            knownArticleUrls = (fetchedRecent.map { it.articleUrl } + knownArticleUrls)
                                 .distinct()
                                 .take(450)
                                 .toSet()
@@ -330,32 +386,45 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                _uiState.update {
-                    it.copy(
-                        articles = allArticles,
-                        feedStatus = if (allArticles.isEmpty()) {
-                            FeedStatus.Error("သတင်းများ ရယူ၍မရနိုင်ပါ။ အင်တာနက်ချိတ်ဆက်မှု စစ်ဆေးပြီး ထပ်မံကြိုးစားပါ။")
+                offlineCache.saveArticles(mergedArticles)
+
+                _uiState.update { state ->
+                    val updatedSelected = state.selectedArticle?.let { sel ->
+                        mergedArticles.find { it.id == sel.id } ?: sel
+                    }
+                    state.copy(
+                        articles = mergedArticles,
+                        selectedArticle = updatedSelected,
+                        isOfflineMode = fetchedRecent.isEmpty() && mergedArticles.isNotEmpty(),
+                        feedStatus = if (mergedArticles.isEmpty()) {
+                            FeedStatus.Error("လွန်ခဲ့သော ၃-၄ ရက်အတွင်း သတင်းများ ရယူ၍မရနိုင်ပါ။")
                         } else {
                             FeedStatus.Ready
                         },
                         isRefreshing = false,
-                        lastUpdatedLabel = updatedTime,
+                        lastUpdatedLabel = if (fetchedRecent.isNotEmpty()) updatedTime else state.lastUpdatedLabel,
                         statusBanner = bannerMessage
                     )
                 }
 
-                prewarmTopArticles(
-                    allArticles
-                        .filter { it.content.length < 400 }
-                        .take(4)
-                )
+                // Download & save ALL online article full content so offline mode has everything
+                if (mergedArticles.isNotEmpty()) {
+                    syncAllArticlesForOffline(mergedArticles)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed refreshing feeds", e)
+                val cached = offlineCache.loadArticles()
                 _uiState.update {
                     it.copy(
-                        feedStatus = FeedStatus.Error(e.localizedMessage ?: "သတင်းများ ဖွင့်၍မရပါ။"),
+                        articles = cached.ifEmpty { it.articles },
+                        isOfflineMode = cached.isNotEmpty(),
+                        feedStatus = if (cached.isNotEmpty() || it.articles.isNotEmpty()) {
+                            FeedStatus.Ready
+                        } else {
+                            FeedStatus.Error(e.localizedMessage ?: "သတင်းများ ဖွင့်၍မရပါ။")
+                        },
                         isRefreshing = false
                     )
                 }
@@ -363,23 +432,38 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun prewarmTopArticles(articles: List<NewsArticle>) {
-        prewarmJob?.cancel()
-        if (articles.isEmpty()) return
-        prewarmJob = viewModelScope.launch {
-            val limiter = Semaphore(2)
+    /**
+     * Downloads the full webpage text for every article in the 3-4 day window
+     * and persists it to offline storage so the user can read everything offline.
+     */
+    private fun syncAllArticlesForOffline(articles: List<NewsArticle>) {
+        offlineSyncJob?.cancel()
+        val pendingArticles = articles.filter {
+            it.content.length < 450 || !it.content.contains("\n\n")
+        }
+        if (pendingArticles.isEmpty()) return
+
+        offlineSyncJob = viewModelScope.launch {
+            val limiter = Semaphore(4)
             coroutineScope {
-                articles.map { article ->
+                pendingArticles.map { article ->
                     async {
                         limiter.withPermit {
                             runCatching {
                                 val fullText = feedService.fetchFullArticleParagraphs(article.articleUrl)
                                 if (!fullText.isNullOrBlank() && fullText.length > article.content.length) {
                                     _uiState.update { state ->
+                                        val updatedList = state.articles.map {
+                                            if (it.id == article.id) it.copy(content = fullText) else it
+                                        }
+                                        val updatedSelected = if (state.selectedArticle?.id == article.id) {
+                                            state.selectedArticle.copy(content = fullText)
+                                        } else {
+                                            state.selectedArticle
+                                        }
                                         state.copy(
-                                            articles = state.articles.map {
-                                                if (it.id == article.id) it.copy(content = fullText) else it
-                                            }
+                                            articles = updatedList,
+                                            selectedArticle = updatedSelected
                                         )
                                     }
                                 }
@@ -388,6 +472,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }.awaitAll()
             }
+            offlineCache.saveArticles(_uiState.value.articles)
         }
     }
 
@@ -399,7 +484,6 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openArticle(article: NewsArticle) {
-        // Mark as read immediately and persist
         viewModelScope.launch {
             prefsRepository.markArticleRead(article.id)
         }
@@ -411,18 +495,19 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             article
         }
 
-        val alreadyCompleteFromFeed = initialArticle.content.length >= 450 && initialArticle.content.contains("\n\n")
+        val alreadyComplete = initialArticle.content.length >= 450 && initialArticle.content.contains("\n\n")
+        val onlineNow = isDeviceOnline()
 
         _uiState.update {
             it.copy(
                 readArticleIds = it.readArticleIds + article.id,
                 selectedArticle = initialArticle,
-                isLoadingFullArticle = cachedBody == null && !alreadyCompleteFromFeed,
+                isLoadingFullArticle = onlineNow && cachedBody == null && !alreadyComplete,
                 isFullscreenReader = false
             )
         }
 
-        if (cachedBody != null || alreadyCompleteFromFeed) return
+        if (!onlineNow || cachedBody != null || alreadyComplete) return
 
         viewModelScope.launch {
             try {
@@ -433,12 +518,18 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     initialArticle.content
                 }
                 val updatedArticle = initialArticle.copy(content = bestBody)
+                var updatedListSnapshot: List<NewsArticle> = emptyList()
                 _uiState.update { state ->
+                    val newList = state.articles.map { if (it.id == article.id) updatedArticle else it }
+                    updatedListSnapshot = newList
                     state.copy(
                         selectedArticle = if (state.selectedArticle?.id == article.id) updatedArticle else state.selectedArticle,
-                        articles = state.articles.map { if (it.id == article.id) updatedArticle else it },
+                        articles = newList,
                         isLoadingFullArticle = false
                     )
+                }
+                if (updatedListSnapshot.isNotEmpty()) {
+                    offlineCache.saveArticles(updatedListSnapshot)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -569,6 +660,14 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissBanner() {
         _uiState.update { it.copy(statusBanner = null) }
+    }
+
+    private fun isDeviceOnline(): Boolean {
+        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private fun formatCurrentMyanmarTime(): String {
