@@ -37,7 +37,7 @@ jobs:
             base64 -d debug.keystore.base64 > debug.keystore
           fi
 
-      - name: Build Release APK (when signing secrets are configured)
+      - name: Build Release APK & AAB (when signing secrets are configured)
         if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
@@ -45,20 +45,24 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > my-upload-key.jks
-          gradle assembleRelease
+          gradle assembleRelease bundleRelease
           cp app/build/outputs/apk/release/app-release.apk burma-news-release.apk
+          cp app/build/outputs/bundle/release/app-release.aab burma-news-release.aab
 
-      - name: Build Debug APK (fallback when release signing secrets are not set)
+      - name: Build Debug APK & AAB (fallback when release signing secrets are not set)
         if: ${{ secrets.KEYSTORE_BASE64 == '' || secrets.STORE_PASSWORD == '' || secrets.KEY_PASSWORD == '' }}
         run: |
-          gradle assembleDebug
+          gradle assembleDebug bundleDebug
           cp app/build/outputs/apk/debug/app-debug.apk burma-news-debug.apk
+          cp app/build/outputs/bundle/debug/app-debug.aab burma-news-debug.aab
 
-      - name: Upload APK artifact
+      - name: Upload APK & AAB artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: burma-news-apk
-          path: burma-news-*.apk
+          name: burma-news-packages
+          path: |
+            burma-news-*.apk
+            burma-news-*.aab
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
@@ -66,5 +70,7 @@ jobs:
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
           name: Burma News ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
-          files: burma-news-*.apk
+          files: |
+            burma-news-*.apk
+            burma-news-*.aab
           generate_release_notes: true
