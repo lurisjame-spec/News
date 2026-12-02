@@ -1,9 +1,11 @@
 package com.example.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.NewsSource
 import com.example.model.ReaderProfile
@@ -31,15 +33,17 @@ class SourcePreferencesRepository(private val context: Context) {
         val READER_PROFILE_JSON = stringPreferencesKey("reader_profile_json")
         val READER_THEME = stringPreferencesKey("reader_theme_mode")
         val READER_FONT_SCALE = floatPreferencesKey("reader_font_scale")
+        val READ_ARTICLE_IDS = stringSetPreferencesKey("read_article_ids")
+        val KNOWN_ARTICLE_URLS = stringSetPreferencesKey("known_article_urls")
+        val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
     }
 
     val sourcesFlow: Flow<List<NewsSource>> = context.newsDataStore.data.map { prefs ->
         val json = prefs[Keys.SOURCES_JSON]
-        if (json.isNullOrBlank()) {
+        if (json == null) {
             DefaultNewsSources.presets
         } else {
-            runCatching { sourcesAdapter.fromJson(json) }.getOrNull()?.takeIf { it.isNotEmpty() }
-                ?: DefaultNewsSources.presets
+            runCatching { sourcesAdapter.fromJson(json) }.getOrNull() ?: DefaultNewsSources.presets
         }
     }
 
@@ -60,6 +64,18 @@ class SourcePreferencesRepository(private val context: Context) {
 
     val readerFontScaleFlow: Flow<Float> = context.newsDataStore.data.map { prefs ->
         (prefs[Keys.READER_FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.5f)
+    }
+
+    val readArticleIdsFlow: Flow<Set<String>> = context.newsDataStore.data.map { prefs ->
+        prefs[Keys.READ_ARTICLE_IDS] ?: emptySet()
+    }
+
+    val knownArticleUrlsFlow: Flow<Set<String>> = context.newsDataStore.data.map { prefs ->
+        prefs[Keys.KNOWN_ARTICLE_URLS] ?: emptySet()
+    }
+
+    val notificationsEnabledFlow: Flow<Boolean> = context.newsDataStore.data.map { prefs ->
+        prefs[Keys.NOTIFICATIONS_ENABLED] ?: true
     }
 
     suspend fun saveSources(sources: List<NewsSource>) {
@@ -85,6 +101,25 @@ class SourcePreferencesRepository(private val context: Context) {
     suspend fun setReaderFontScale(scale: Float) {
         context.newsDataStore.edit { prefs ->
             prefs[Keys.READER_FONT_SCALE] = scale.coerceIn(0.85f, 1.5f)
+        }
+    }
+
+    suspend fun markArticleRead(articleId: String) {
+        context.newsDataStore.edit { prefs ->
+            val current = prefs[Keys.READ_ARTICLE_IDS] ?: emptySet()
+            prefs[Keys.READ_ARTICLE_IDS] = (current + articleId).toList().takeLast(500).toSet()
+        }
+    }
+
+    suspend fun saveKnownArticleUrls(urls: Set<String>) {
+        context.newsDataStore.edit { prefs ->
+            prefs[Keys.KNOWN_ARTICLE_URLS] = urls.toList().takeLast(450).toSet()
+        }
+    }
+
+    suspend fun setNotificationsEnabled(enabled: Boolean) {
+        context.newsDataStore.edit { prefs ->
+            prefs[Keys.NOTIFICATIONS_ENABLED] = enabled
         }
     }
 }

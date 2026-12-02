@@ -1,9 +1,15 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,16 +26,24 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.NewsNotificationHelper
 import com.example.model.NewsCategory
 import com.example.model.ReaderThemeMode
+import com.example.ui.NewsUiState
 import com.example.ui.NewsViewModel
 import com.example.ui.components.AddSourceDialog
 import com.example.ui.components.CategorySlideBarContent
@@ -41,21 +55,43 @@ import com.example.ui.theme.BurmaNewsTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    private val pendingNotificationUrl = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        pendingNotificationUrl.value = intent?.getStringExtra(NewsNotificationHelper.EXTRA_ARTICLE_URL)
         setContent {
-            BurmaNewsAppHost()
+            BurmaNewsAppHost(
+                notificationArticleUrl = pendingNotificationUrl.value,
+                onConsumedNotificationUrl = { pendingNotificationUrl.value = null }
+            )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingNotificationUrl.value = intent.getStringExtra(NewsNotificationHelper.EXTRA_ARTICLE_URL)
     }
 }
 
 @Composable
 fun BurmaNewsAppHost(
+    notificationArticleUrl: String?,
+    onConsumedNotificationUrl: () -> Unit,
     viewModel: NewsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isNightMode = uiState.readerThemeMode == ReaderThemeMode.NIGHT_MODE
+
+    LaunchedEffect(notificationArticleUrl, uiState.articles) {
+        if (!notificationArticleUrl.isNullOrBlank() && uiState.articles.isNotEmpty()) {
+            viewModel.openArticleByUrl(notificationArticleUrl)
+            onConsumedNotificationUrl()
+        }
+    }
 
     BurmaNewsTheme(darkTheme = isNightMode) {
         BurmaNewsApp(
@@ -67,11 +103,52 @@ fun BurmaNewsAppHost(
 
 @Composable
 fun BurmaNewsApp(
-    uiState: com.example.ui.NewsUiState,
+    uiState: NewsUiState,
     viewModel: NewsViewModel
 ) {
+    val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.setNotificationsEnabled(granted)
+    }
+
+    LaunchedEffect(uiState.profile.isSignedIn, uiState.notificationsEnabled) {
+        if (uiState.profile.isSignedIn &&
+            uiState.notificationsEnabled &&
+            !askedNotificationPermission &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            askedNotificationPermission = true
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    val handleToggleNotifications: (Boolean) -> Unit = { enabled ->
+        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                viewModel.setNotificationsEnabled(true)
+            } else {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            viewModel.setNotificationsEnabled(enabled)
+        }
+    }
 
     val articleCounts = remember(uiState.articles) {
         buildMap {
@@ -133,10 +210,13 @@ fun BurmaNewsApp(
                                         selectedSourceId = uiState.selectedSourceId,
                                         sources = uiState.sources,
                                         articleCounts = articleCounts,
+                                        notificationsEnabled = uiState.notificationsEnabled,
                                         onSelectCategory = { viewModel.selectCategory(it) },
                                         onSelectSourceFilter = { viewModel.selectSourceFilter(it) },
                                         onToggleSourceEnabled = { viewModel.toggleSourceEnabled(it) },
                                         onRemoveSource = { viewModel.removeSource(it) },
+                                        onRestoreDefaults = { viewModel.restoreDefaultSources() },
+                                        onToggleNotifications = handleToggleNotifications,
                                         onOpenAddWebsite = { viewModel.openAddSourceDialog() },
                                         onOpenCreditsPolicy = { viewModel.openCreditsPolicyDialog() },
                                         onSignOut = { viewModel.signOutReader() }
@@ -193,6 +273,7 @@ fun BurmaNewsApp(
                                             selectedSourceId = uiState.selectedSourceId,
                                             sources = uiState.sources,
                                             articleCounts = articleCounts,
+                                            notificationsEnabled = uiState.notificationsEnabled,
                                             onSelectCategory = {
                                                 viewModel.selectCategory(it)
                                                 scope.launch { drawerState.close() }
@@ -203,6 +284,8 @@ fun BurmaNewsApp(
                                             },
                                             onToggleSourceEnabled = { viewModel.toggleSourceEnabled(it) },
                                             onRemoveSource = { viewModel.removeSource(it) },
+                                            onRestoreDefaults = { viewModel.restoreDefaultSources() },
+                                            onToggleNotifications = handleToggleNotifications,
                                             onOpenAddWebsite = {
                                                 scope.launch { drawerState.close() }
                                                 viewModel.openAddSourceDialog()

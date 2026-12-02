@@ -4,7 +4,9 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.DefaultNewsSources
 import com.example.data.NewsFeedService
+import com.example.data.NewsNotificationHelper
 import com.example.data.SourcePreferencesRepository
 import com.example.model.NewsArticle
 import com.example.model.NewsCategory
@@ -16,11 +18,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -30,6 +34,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 private const val TAG = "NewsViewModel"
+private const val AUTO_UPDATE_INTERVAL_MS = 3L * 60L * 1000L // 3 minutes
 
 sealed interface FeedStatus {
     data object Loading : FeedStatus
@@ -46,8 +51,10 @@ data class NewsUiState(
     val readerThemeMode: ReaderThemeMode = ReaderThemeMode.READ_MODE,
     val readerFontScale: Float = 1.0f,
     val isFullscreenReader: Boolean = false,
+    val notificationsEnabled: Boolean = true,
     val sources: List<NewsSource> = emptyList(),
     val articles: List<NewsArticle> = emptyList(),
+    val readArticleIds: Set<String> = emptySet(),
     val selectedArticle: NewsArticle? = null,
     val isLoadingFullArticle: Boolean = false,
     val feedStatus: FeedStatus = FeedStatus.Loading,
@@ -79,11 +86,14 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val feedService = NewsFeedService(application.applicationContext)
     private val prefsRepository = SourcePreferencesRepository(application.applicationContext)
+    private val notificationHelper = NewsNotificationHelper(application.applicationContext)
 
     private val _uiState = MutableStateFlow(NewsUiState())
     val uiState: StateFlow<NewsUiState> = _uiState.asStateFlow()
 
     private var prewarmJob: Job? = null
+    private var autoUpdateJob: Job? = null
+    private var knownArticleUrls: Set<String> = emptySet()
 
     init {
         viewModelScope.launch {
@@ -91,6 +101,9 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             val initialSources = prefsRepository.sourcesFlow.first()
             val initialTheme = prefsRepository.readerThemeFlow.first()
             val initialFontScale = prefsRepository.readerFontScaleFlow.first()
+            val initialReadIds = prefsRepository.readArticleIdsFlow.first()
+            val initialNotifications = prefsRepository.notificationsEnabledFlow.first()
+            knownArticleUrls = prefsRepository.knownArticleUrlsFlow.first()
 
             _uiState.update {
                 it.copy(
@@ -98,10 +111,14 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     profileInitialized = true,
                     sources = initialSources,
                     readerThemeMode = initialTheme,
-                    readerFontScale = initialFontScale
+                    readerFontScale = initialFontScale,
+                    readArticleIds = initialReadIds,
+                    notificationsEnabled = initialNotifications
                 )
             }
+
             refreshFeeds(showFullLoader = true)
+            startAutoUpdateLoop()
 
             launch {
                 prefsRepository.sourcesFlow.collect { latestSources ->
@@ -117,6 +134,26 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 prefsRepository.readerFontScaleFlow.collect { scale ->
                     _uiState.update { it.copy(readerFontScale = scale) }
                 }
+            }
+            launch {
+                prefsRepository.readArticleIdsFlow.collect { readIds ->
+                    _uiState.update { it.copy(readArticleIds = readIds) }
+                }
+            }
+            launch {
+                prefsRepository.notificationsEnabledFlow.collect { enabled ->
+                    _uiState.update { it.copy(notificationsEnabled = enabled) }
+                }
+            }
+        }
+    }
+
+    private fun startAutoUpdateLoop() {
+        autoUpdateJob?.cancel()
+        autoUpdateJob = viewModelScope.launch {
+            while (isActive) {
+                delay(AUTO_UPDATE_INTERVAL_MS)
+                refreshFeeds(showFullLoader = false, isAutoUpdate = true)
             }
         }
     }
@@ -201,6 +238,13 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         setReaderTheme(next)
     }
 
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setNotificationsEnabled(enabled)
+            _uiState.update { it.copy(notificationsEnabled = enabled) }
+        }
+    }
+
     fun adjustReaderFontScale(delta: Float) {
         viewModelScope.launch {
             val next = (_uiState.value.readerFontScale + delta).coerceIn(0.85f, 1.5f)
@@ -213,7 +257,11 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isFullscreenReader = fullscreen) }
     }
 
-    fun refreshFeeds(showFullLoader: Boolean = false) {
+    fun refreshFeeds(
+        showFullLoader: Boolean = false,
+        isAutoUpdate: Boolean = false,
+        newlyAddedSourceName: String? = null
+    ) {
         viewModelScope.launch {
             val activeSources = _uiState.value.sources.filter { it.isEnabled }
             if (activeSources.isEmpty()) {
@@ -231,7 +279,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     feedStatus = if (showFullLoader) FeedStatus.Loading else it.feedStatus,
                     isRefreshing = !showFullLoader,
-                    statusBanner = null
+                    statusBanner = if (isAutoUpdate) it.statusBanner else null
                 )
             }
 
@@ -252,6 +300,36 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
                 val updatedTime = formatCurrentMyanmarTime()
 
+                var bannerMessage = _uiState.value.statusBanner
+                if (allArticles.isNotEmpty()) {
+                    if (knownArticleUrls.isEmpty()) {
+                        // Seed initial set silently on cold start
+                        knownArticleUrls = allArticles.map { it.articleUrl }.take(450).toSet()
+                        prefsRepository.saveKnownArticleUrls(knownArticleUrls)
+                    } else {
+                        val newlyAdded = allArticles.filter { it.articleUrl !in knownArticleUrls }
+                        if (newlyAdded.isNotEmpty()) {
+                            knownArticleUrls = (allArticles.map { it.articleUrl } + knownArticleUrls)
+                                .distinct()
+                                .take(450)
+                                .toSet()
+                            prefsRepository.saveKnownArticleUrls(knownArticleUrls)
+
+                            val updatedSites = newlyAdded.map { it.sourceName }.distinct()
+                            if (_uiState.value.notificationsEnabled) {
+                                notificationHelper.notifyNewArticles(newlyAdded)
+                            }
+                            bannerMessage = if (newlyAddedSourceName != null) {
+                                "$newlyAddedSourceName မှ သတင်းအသစ် ${newlyAdded.size} ပုဒ် ထည့်သွင်းပြီးပါပြီ"
+                            } else {
+                                "သတင်းအသစ် ${newlyAdded.size} ပုဒ် • ${updatedSites.joinToString(", ")}"
+                            }
+                        } else if (newlyAddedSourceName != null) {
+                            bannerMessage = "$newlyAddedSourceName ကို ထည့်သွင်းပြီးပါပြီ"
+                        }
+                    }
+                }
+
                 _uiState.update {
                     it.copy(
                         articles = allArticles,
@@ -261,11 +339,11 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                             FeedStatus.Ready
                         },
                         isRefreshing = false,
-                        lastUpdatedLabel = updatedTime
+                        lastUpdatedLabel = updatedTime,
+                        statusBanner = bannerMessage
                     )
                 }
 
-                // Quietly pre-warm top 4 articles that need webpage extraction
                 prewarmTopArticles(
                     allArticles
                         .filter { it.content.length < 400 }
@@ -313,7 +391,19 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openArticleByUrl(articleUrl: String) {
+        val match = _uiState.value.articles.find { it.articleUrl == articleUrl }
+        if (match != null) {
+            openArticle(match)
+        }
+    }
+
     fun openArticle(article: NewsArticle) {
+        // Mark as read immediately and persist
+        viewModelScope.launch {
+            prefsRepository.markArticleRead(article.id)
+        }
+
         val cachedBody = feedService.getCachedFullArticle(article.articleUrl)
         val initialArticle = if (!cachedBody.isNullOrBlank() && cachedBody.length > article.content.length) {
             article.copy(content = cachedBody)
@@ -321,11 +411,11 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             article
         }
 
-        // If RSS already supplied rich multi-paragraph text (e.g. Myanmar Now, RFA), no need to scrape
         val alreadyCompleteFromFeed = initialArticle.content.length >= 450 && initialArticle.content.contains("\n\n")
 
         _uiState.update {
             it.copy(
+                readArticleIds = it.readArticleIds + article.id,
                 selectedArticle = initialArticle,
                 isLoadingFullArticle = cachedBody == null && !alreadyCompleteFromFeed,
                 isFullscreenReader = false
@@ -424,11 +514,10 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                         isAddingSource = false,
                         showAddSourceDialog = false,
                         selectedCategory = newSource.category,
-                        selectedSourceId = null,
-                        statusBanner = "${newSource.name} ကို ထည့်သွင်းပြီးပါပြီ"
+                        selectedSourceId = null
                     )
                 }
-                refreshFeeds(showFullLoader = false)
+                refreshFeeds(showFullLoader = false, newlyAddedSourceName = newSource.name)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -464,6 +553,16 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     selectedSourceId = if (it.selectedSourceId == sourceId) null else it.selectedSourceId
                 )
             }
+            refreshFeeds(showFullLoader = false)
+        }
+    }
+
+    fun restoreDefaultSources() {
+        viewModelScope.launch {
+            val current = _uiState.value.sources
+            val merged = (current + DefaultNewsSources.presets).distinctBy { it.feedUrl.lowercase() }
+            prefsRepository.saveSources(merged)
+            _uiState.update { it.copy(sources = merged) }
             refreshFeeds(showFullLoader = false)
         }
     }
