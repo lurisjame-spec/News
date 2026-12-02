@@ -64,7 +64,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -75,7 +74,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -84,7 +82,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.model.NewsArticle
@@ -264,7 +262,7 @@ fun NewsFeedScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            // Compact Filter Strip (Data Saver chip only appears while active and auto-hides when closed)
+            // Compact Filter Strip (Data Saver chip auto-hides when closed)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -445,41 +443,34 @@ fun NewsFeedScreen(
                 }
 
                 is FeedStatus.Error -> {
-                    PullToRefreshBox(
-                        isRefreshing = uiState.isRefreshing,
-                        onRefresh = onRefresh,
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
+                            .padding(20.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(20.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ElevatedCard(shape = RoundedCornerShape(20.dp)) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.padding(24.dp)
+                        ElevatedCard(shape = RoundedCornerShape(20.dp)) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WarningAmber,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Text(
+                                    text = status.message,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Button(
+                                    onClick = onRefresh,
+                                    modifier = Modifier.testTag("retry_feed_button")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.WarningAmber,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(36.dp)
-                                    )
-                                    Text(
-                                        text = status.message,
-                                        style = MaterialTheme.typography.bodyLarge
-                                    )
-                                    Button(
-                                        onClick = onRefresh,
-                                        modifier = Modifier.testTag("retry_feed_button")
-                                    ) {
-                                        Text("ထပ်မံကြိုးစားမည်")
-                                    }
+                                    Text("ထပ်မံကြိုးစားမည်")
                                 }
                             }
                         }
@@ -487,9 +478,7 @@ fun NewsFeedScreen(
                 }
 
                 is FeedStatus.Ready -> {
-                    PullToRefreshBox(
-                        isRefreshing = uiState.isRefreshing,
-                        onRefresh = onRefresh,
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -527,7 +516,7 @@ fun NewsFeedScreen(
                                         text = when {
                                             uiState.showSavedOnly -> "သတင်းကဒ်ရှိ Bookmark ခလုတ်ကိုနှိပ်ပြီး အော့ဖ်လိုင်းဖတ်ရန် သိမ်းနိုင်ပါသည်။"
                                             uiState.showUnreadOnly -> "သတင်းအားလုံးကြည့်ရန် 'မဖတ်ရသေး' ကို ပြန်နှိပ်ပါ။"
-                                            else -> "ဘေးဘားမီနူးမှ အခြားကဏ္ဍ ရွေးချယ်ပါ သို့မဟုတ် အောက်သို့ဆွဲ၍ ပြန်စစ်ပါ။"
+                                            else -> "ဘေးဘားမီနူးမှ အခြားကဏ္ဍ ရွေးချယ်ပါ သို့မဟုတ် ပြန်လည်စစ်ဆေးပါ။"
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -537,6 +526,7 @@ fun NewsFeedScreen(
                         } else {
                             LazyColumn(
                                 state = listState,
+                                userScrollEnabled = true,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("news_feed_list"),
@@ -563,16 +553,10 @@ fun NewsFeedScreen(
                                         isSelected = article.id == selectedArticleId,
                                         onToggleBookmark = { onToggleBookmark(article) },
                                         onClick = { onArticleClick(article) },
-                                        modifier = Modifier
-                                            .widthIn(max = 760.dp)
-                                            .animateItem(
-                                                fadeInSpec = tween(200),
-                                                fadeOutSpec = tween(150)
-                                            )
+                                        modifier = Modifier.widthIn(max = 760.dp)
                                     )
                                 }
 
-                                // 10-per-page bottom pagination icons revealed when scrolling down
                                 item(key = "feed_pagination_footer", contentType = "pagination") {
                                     FeedPaginationBar(
                                         currentPage = uiState.safeCurrentPage,
@@ -580,11 +564,11 @@ fun NewsFeedScreen(
                                         totalCount = visibleArticles.size,
                                         onPreviousPage = {
                                             onPreviousPage()
-                                            scope.launch { listState.animateScrollToItem(0) }
+                                            scope.launch { listState.scrollToItem(0) }
                                         },
                                         onNextPage = {
                                             onNextPage()
-                                            scope.launch { listState.animateScrollToItem(0) }
+                                            scope.launch { listState.scrollToItem(0) }
                                         },
                                         modifier = Modifier
                                             .widthIn(max = 760.dp)
@@ -673,10 +657,9 @@ private fun ArticleHeaderCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val contentBlurModifier = if (isRead) {
-        Modifier
-            .blur(1.6.dp)
-            .graphicsLayer { alpha = 0.60f }
+    // Fast hardware-composited opacity instead of GPU-heavy RenderEffect blur for zero-delay scrolling
+    val readAlphaModifier = if (isRead) {
+        Modifier.graphicsLayer { alpha = 0.56f }
     } else {
         Modifier
     }
@@ -690,7 +673,7 @@ private fun ArticleHeaderCard(
         colors = CardDefaults.elevatedCardColors(
             containerColor = when {
                 isSelected -> MaterialTheme.colorScheme.primaryContainer
-                isRead -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                isRead -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
                 else -> MaterialTheme.colorScheme.surface
             }
         ),
@@ -793,7 +776,7 @@ private fun ArticleHeaderCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(contentBlurModifier),
+                    .then(readAlphaModifier),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
@@ -827,36 +810,22 @@ private fun ArticleHeaderCard(
                 }
 
                 if (!dataSaverEnabled && !article.imageUrl.isNullOrBlank()) {
-                    val imageRequest = remember(article.imageUrl, dataSaverEnabled) {
+                    val imageRequest = remember(article.imageUrl) {
                         ImageRequest.Builder(context)
                             .data(article.imageUrl)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .networkCachePolicy(CachePolicy.ENABLED)
-                            .crossfade(true)
+                            .crossfade(false)
                             .build()
                     }
-                    SubcomposeAsyncImage(
+                    AsyncImage(
                         model = imageRequest,
                         contentDescription = article.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(width = 96.dp, height = 84.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        error = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Newspaper,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
                     )
                 }
             }

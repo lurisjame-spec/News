@@ -239,11 +239,6 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             launch {
-                prefsRepository.readingProgressFlow.collect { progress ->
-                    _uiState.update { it.copy(readingProgressMap = progress) }
-                }
-            }
-            launch {
                 prefsRepository.dataSaverEnabledFlow.collect { enabled ->
                     _uiState.update { it.copy(dataSaverEnabled = enabled) }
                 }
@@ -516,13 +511,13 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
     fun saveReadingProgress(articleId: String, progress: Float) {
         val clamped = progress.coerceIn(0f, 1f)
         val prev = _uiState.value.readingProgressMap[articleId] ?: 0f
-        if (kotlin.math.abs(clamped - prev) < 0.02f && clamped < 0.98f) return
+        if (kotlin.math.abs(clamped - prev) < 0.03f && clamped < 0.98f) return
 
-        _uiState.update {
-            it.copy(readingProgressMap = it.readingProgressMap + (articleId to clamped))
-        }
         viewModelScope.launch {
             prefsRepository.saveReadingProgress(articleId, clamped)
+            _uiState.update {
+                it.copy(readingProgressMap = it.readingProgressMap + (articleId to clamped))
+            }
         }
     }
 

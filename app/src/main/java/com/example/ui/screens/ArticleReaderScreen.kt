@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,7 +86,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.model.NewsArticle
@@ -136,7 +137,7 @@ private fun readerColorsFor(mode: ReaderThemeMode): MaterialReaderColors {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArticleReaderScreen(
     article: NewsArticle,
@@ -188,60 +189,9 @@ fun ArticleReaderScreen(
         }
     }
 
-    val scrollState = rememberScrollState()
-    var restoredArticleId by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(article.id) {
-        if (restoredArticleId != article.id) {
-            if (savedReadingProgress <= 0.02f) {
-                scrollState.scrollTo(0)
-                restoredArticleId = article.id
-            } else {
-                restoredArticleId = null
-            }
-        }
-    }
-
-    LaunchedEffect(article.id, scrollState.maxValue) {
-        if (restoredArticleId != article.id && scrollState.maxValue > 0) {
-            val targetScroll = (savedReadingProgress * scrollState.maxValue).roundToInt()
-            scrollState.scrollTo(targetScroll.coerceIn(0, scrollState.maxValue))
-            restoredArticleId = article.id
-        }
-    }
-
-    val liveProgress by remember {
-        derivedStateOf {
-            val max = scrollState.maxValue
-            if (max <= 0) 0f else (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
-        }
-    }
-
-    LaunchedEffect(article.id) {
-        snapshotFlow {
-            val max = scrollState.maxValue
-            if (max <= 0) 0f else (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
-        }
-            .debounce(350)
-            .distinctUntilChanged()
-            .collect { progress ->
-                if (restoredArticleId == article.id && progress > 0.01f) {
-                    onSaveReadingProgress(article.id, progress)
-                }
-            }
-    }
-
-    DisposableEffect(article.id) {
-        onDispose {
-            val max = scrollState.maxValue
-            if (max > 0 && restoredArticleId == article.id) {
-                val finalProgress = (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
-                if (finalProgress > 0.01f) {
-                    onSaveReadingProgress(article.id, finalProgress)
-                }
-            }
-        }
-    }
+    // Track scrollState independently per articleId inside AnimatedContent to avoid shared ScrollState collisions,
+    // while keeping a stable holder ref for the lightweight progress bar & bottom percentage indicator.
+    var activeScrollState by remember { mutableStateOf<ScrollState?>(null) }
 
     val colors = readerColorsFor(readerThemeMode)
     val fullBodyText = article.content.ifBlank { article.summary }
@@ -370,10 +320,9 @@ fun ArticleReaderScreen(
                                 )
                             }
 
-                            Text(
-                                text = "${(liveProgress * 100).roundToInt()}% ဖတ်ပြီး",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.accent
+                            ReaderProgressLabel(
+                                scrollState = activeScrollState,
+                                accentColor = colors.accent
                             )
 
                             TextButton(
@@ -403,21 +352,12 @@ fun ArticleReaderScreen(
                     .padding(innerPadding)
                     .then(if (isFullscreen) Modifier.displayCutoutPadding() else Modifier)
             ) {
-                if (isLoadingFullBody) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = colors.accent
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        progress = { liveProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp),
-                        color = colors.accent,
-                        trackColor = colors.surface
-                    )
-                }
+                ReaderTopProgressBar(
+                    isLoadingFullBody = isLoadingFullBody,
+                    scrollState = activeScrollState,
+                    accentColor = colors.accent,
+                    trackColor = colors.surface
+                )
 
                 AnimatedContent(
                     targetState = article,
@@ -437,177 +377,23 @@ fun ArticleReaderScreen(
                         .weight(1f)
                         .fillMaxWidth()
                 ) { activeArticle ->
-                    val activeBodyText = activeArticle.content.ifBlank { activeArticle.summary }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(scrollState)
-                            .padding(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = if (isFullscreen) 18.dp else 12.dp,
-                                bottom = if (isFullscreen) 96.dp else 24.dp
-                            ),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 760.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            if (!isFullscreen) {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = colors.surface,
-                                    tonalElevation = 1.dp,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            FilterChip(
-                                                selected = readerThemeMode == ReaderThemeMode.READ_MODE,
-                                                onClick = { onSelectTheme(ReaderThemeMode.READ_MODE) },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Default.MenuBook,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                },
-                                                label = { Text("စာဖတ်မုဒ်") },
-                                                modifier = Modifier.testTag("reader_theme_read_mode")
-                                            )
-                                            FilterChip(
-                                                selected = readerThemeMode == ReaderThemeMode.NIGHT_MODE,
-                                                onClick = { onSelectTheme(ReaderThemeMode.NIGHT_MODE) },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Default.DarkMode,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                },
-                                                label = { Text("ညမုဒ်") },
-                                                modifier = Modifier.testTag("reader_theme_night_mode")
-                                            )
-                                        }
-
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            IconButton(
-                                                onClick = { onAdjustFontScale(-0.1f) },
-                                                modifier = Modifier.testTag("reader_font_decrease")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.TextDecrease,
-                                                    contentDescription = "စာလုံးသေးရန်",
-                                                    tint = colors.title,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = "${(fontScale * 100).toInt()}%",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.accent
-                                            )
-                                            IconButton(
-                                                onClick = { onAdjustFontScale(0.1f) },
-                                                modifier = Modifier.testTag("reader_font_increase")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.TextIncrease,
-                                                    contentDescription = "စာလုံးကြီးရန်",
-                                                    tint = colors.title,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (!dataSaverEnabled && !activeArticle.imageUrl.isNullOrBlank()) {
-                                val heroRequest = remember(activeArticle.imageUrl, dataSaverEnabled) {
-                                    ImageRequest.Builder(context)
-                                        .data(activeArticle.imageUrl)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .networkCachePolicy(CachePolicy.ENABLED)
-                                        .crossfade(true)
-                                        .build()
-                                }
-                                SubcomposeAsyncImage(
-                                    model = heroRequest,
-                                    contentDescription = activeArticle.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(16f / 9f)
-                                        .clip(RoundedCornerShape(18.dp))
-                                )
-                            }
-
-                            ElevatedCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.elevatedCardColors(containerColor = colors.surface),
-                                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(20.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Text(
-                                        text = activeArticle.title,
-                                        style = MaterialTheme.typography.headlineSmall.copy(
-                                            fontFamily = UbuntuMyanmarFamily,
-                                            fontSize = (22f * fontScale).sp,
-                                            lineHeight = (33f * fontScale).sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = colors.title
-                                    )
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = buildString {
-                                                append(activeArticle.sourceName)
-                                                if (!activeArticle.author.isNullOrBlank()) {
-                                                    append(" • ${activeArticle.author}")
-                                                }
-                                            },
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colors.accent
-                                        )
-                                        Text(
-                                            text = activeArticle.publishedLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.muted
-                                        )
-                                    }
-
-                                    Text(
-                                        text = activeBodyText,
-                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                            fontFamily = UbuntuMyanmarFamily,
-                                            fontSize = (16f * fontScale).sp,
-                                            lineHeight = (29f * fontScale).sp
-                                        ),
-                                        color = colors.body
-                                    )
-                                }
+                    ArticleScrollableBody(
+                        article = activeArticle,
+                        savedReadingProgress = savedReadingProgress,
+                        dataSaverEnabled = dataSaverEnabled,
+                        readerThemeMode = readerThemeMode,
+                        fontScale = fontScale,
+                        isFullscreen = isFullscreen,
+                        colors = colors,
+                        onSelectTheme = onSelectTheme,
+                        onAdjustFontScale = onAdjustFontScale,
+                        onSaveReadingProgress = onSaveReadingProgress,
+                        onScrollStateReady = { state ->
+                            if (activeArticle.id == article.id) {
+                                activeScrollState = state
                             }
                         }
-                    }
+                    )
                 }
             }
         }
@@ -725,6 +511,289 @@ fun ArticleReaderScreen(
             }
         }
     }
+}
+
+@OptIn(FlowPreview::class)
+@Composable
+private fun ArticleScrollableBody(
+    article: NewsArticle,
+    savedReadingProgress: Float,
+    dataSaverEnabled: Boolean,
+    readerThemeMode: ReaderThemeMode,
+    fontScale: Float,
+    isFullscreen: Boolean,
+    colors: MaterialReaderColors,
+    onSelectTheme: (ReaderThemeMode) -> Unit,
+    onAdjustFontScale: (Float) -> Unit,
+    onSaveReadingProgress: (String, Float) -> Unit,
+    onScrollStateReady: (ScrollState) -> Unit
+) {
+    val context = LocalContext.current
+    val scrollState = rememberScrollState()
+    var initialRestoreDone by remember(article.id) { mutableStateOf(false) }
+
+    LaunchedEffect(article.id, scrollState) {
+        onScrollStateReady(scrollState)
+    }
+
+    // Restore scroll position ONCE when opening an article (never snatch scroll while user is reading)
+    LaunchedEffect(article.id, scrollState.maxValue) {
+        if (!initialRestoreDone && scrollState.maxValue > 0) {
+            if (!scrollState.isScrollInProgress && savedReadingProgress in 0.03f..0.96f) {
+                val target = (savedReadingProgress * scrollState.maxValue).roundToInt()
+                scrollState.scrollTo(target.coerceIn(0, scrollState.maxValue))
+            }
+            initialRestoreDone = true
+        }
+    }
+
+    LaunchedEffect(article.id) {
+        snapshotFlow {
+            val max = scrollState.maxValue
+            if (max <= 0) 0f else (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+        }
+            .debounce(800)
+            .distinctUntilChanged()
+            .collect { progress ->
+                if (initialRestoreDone && !scrollState.isScrollInProgress && progress > 0.02f) {
+                    onSaveReadingProgress(article.id, progress)
+                }
+            }
+    }
+
+    DisposableEffect(article.id) {
+        onDispose {
+            val max = scrollState.maxValue
+            if (max > 0 && initialRestoreDone) {
+                val finalProgress = (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+                if (finalProgress > 0.02f) {
+                    onSaveReadingProgress(article.id, finalProgress)
+                }
+            }
+        }
+    }
+
+    val activeBodyText = article.content.ifBlank { article.summary }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (isFullscreen) 18.dp else 12.dp,
+                bottom = if (isFullscreen) 96.dp else 24.dp
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (!isFullscreen) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.surface,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = readerThemeMode == ReaderThemeMode.READ_MODE,
+                                onClick = { onSelectTheme(ReaderThemeMode.READ_MODE) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.MenuBook,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text("စာဖတ်မုဒ်") },
+                                modifier = Modifier.testTag("reader_theme_read_mode")
+                            )
+                            FilterChip(
+                                selected = readerThemeMode == ReaderThemeMode.NIGHT_MODE,
+                                onClick = { onSelectTheme(ReaderThemeMode.NIGHT_MODE) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.DarkMode,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text("ညမုဒ်") },
+                                modifier = Modifier.testTag("reader_theme_night_mode")
+                            )
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { onAdjustFontScale(-0.1f) },
+                                modifier = Modifier.testTag("reader_font_decrease")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.TextDecrease,
+                                    contentDescription = "စာလုံးသေးရန်",
+                                    tint = colors.title,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Text(
+                                text = "${(fontScale * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.accent
+                            )
+                            IconButton(
+                                onClick = { onAdjustFontScale(0.1f) },
+                                modifier = Modifier.testTag("reader_font_increase")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.TextIncrease,
+                                    contentDescription = "စာလုံးကြီးရန်",
+                                    tint = colors.title,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!dataSaverEnabled && !article.imageUrl.isNullOrBlank()) {
+                val heroRequest = remember(article.imageUrl) {
+                    ImageRequest.Builder(context)
+                        .data(article.imageUrl)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .networkCachePolicy(CachePolicy.ENABLED)
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = heroRequest,
+                    contentDescription = article.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.surface)
+                )
+            }
+
+            ElevatedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.elevatedCardColors(containerColor = colors.surface),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = article.title,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = UbuntuMyanmarFamily,
+                            fontSize = (22f * fontScale).sp,
+                            lineHeight = (33f * fontScale).sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.title
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = buildString {
+                                append(article.sourceName)
+                                if (!article.author.isNullOrBlank()) {
+                                    append(" • ${article.author}")
+                                }
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accent
+                        )
+                        Text(
+                            text = article.publishedLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted
+                        )
+                    }
+
+                    Text(
+                        text = activeBodyText,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = UbuntuMyanmarFamily,
+                            fontSize = (16f * fontScale).sp,
+                            lineHeight = (29f * fontScale).sp
+                        ),
+                        color = colors.body
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderTopProgressBar(
+    isLoadingFullBody: Boolean,
+    scrollState: ScrollState?,
+    accentColor: Color,
+    trackColor: Color
+) {
+    if (isLoadingFullBody) {
+        LinearProgressIndicator(
+            modifier = Modifier.fillMaxWidth(),
+            color = accentColor
+        )
+    } else {
+        val progress by remember(scrollState) {
+            derivedStateOf {
+                val max = scrollState?.maxValue ?: 0
+                if (max <= 0) 0f else ((scrollState?.value ?: 0).toFloat() / max.toFloat()).coerceIn(0f, 1f)
+            }
+        }
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp),
+            color = accentColor,
+            trackColor = trackColor
+        )
+    }
+}
+
+@Composable
+private fun ReaderProgressLabel(
+    scrollState: ScrollState?,
+    accentColor: Color
+) {
+    val percent by remember(scrollState) {
+        derivedStateOf {
+            val max = scrollState?.maxValue ?: 0
+            if (max <= 0) 0 else (((scrollState?.value ?: 0).toFloat() / max.toFloat()).coerceIn(0f, 1f) * 100f).roundToInt()
+        }
+    }
+    Text(
+        text = "$percent% ဖတ်ပြီး",
+        style = MaterialTheme.typography.labelMedium,
+        color = accentColor
+    )
 }
 
 private tailrec fun Context.findActivity(): Activity? {
