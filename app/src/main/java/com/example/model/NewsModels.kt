@@ -1,5 +1,6 @@
 package com.example.model
 
+import androidx.compose.runtime.Immutable
 import com.squareup.moshi.JsonClass
 
 enum class NewsCategory(
@@ -17,6 +18,7 @@ enum class ReaderThemeMode(val burmeseName: String) {
     NIGHT_MODE("ညမုဒ် (Night Mode)")
 }
 
+@Immutable
 @JsonClass(generateAdapter = true)
 data class NewsSource(
     val id: String,
@@ -25,9 +27,11 @@ data class NewsSource(
     val feedUrl: String,
     val category: NewsCategory,
     val isEnabled: Boolean = true,
-    val isDefault: Boolean = false
+    val isDefault: Boolean = false,
+    val isHtmlWebsite: Boolean = false
 )
 
+@Immutable
 @JsonClass(generateAdapter = true)
 data class ReaderProfile(
     val displayName: String,
@@ -36,6 +40,7 @@ data class ReaderProfile(
     val isSignedIn: Boolean = false
 )
 
+@Immutable
 @JsonClass(generateAdapter = true)
 data class NewsArticle(
     val id: String,

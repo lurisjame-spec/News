@@ -1,6 +1,14 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,17 +25,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.Menu
@@ -48,6 +59,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,31 +67,39 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.model.NewsArticle
 import com.example.model.ReaderThemeMode
 import com.example.ui.FeedStatus
 import com.example.ui.NewsUiState
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewsFeedScreen(
     uiState: NewsUiState,
+    listState: LazyListState,
     showDrawerButton: Boolean,
     selectedArticleId: String?,
     onOpenDrawer: () -> Unit,
@@ -88,6 +108,7 @@ fun NewsFeedScreen(
     onToggleNightMode: () -> Unit,
     onToggleUnreadOnly: () -> Unit,
     onToggleSavedOnly: () -> Unit,
+    onToggleDataSaver: (Boolean) -> Unit,
     onMarkAllRead: () -> Unit,
     onToggleBookmark: (NewsArticle) -> Unit,
     onArticleClick: (NewsArticle) -> Unit,
@@ -95,14 +116,52 @@ fun NewsFeedScreen(
     modifier: Modifier = Modifier
 ) {
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
-    val visibleArticles = uiState.visibleArticles
-    val activeSourceName = uiState.sources.find { it.id == uiState.selectedSourceId }?.name
+    val scope = rememberCoroutineScope()
+    val visibleArticles = remember(
+        uiState.articles,
+        uiState.savedArticles,
+        uiState.showSavedOnly,
+        uiState.selectedCategory,
+        uiState.selectedSourceId,
+        uiState.showUnreadOnly,
+        uiState.readArticleIds,
+        uiState.searchQuery
+    ) {
+        uiState.visibleArticles
+    }
+    val activeSourceName = remember(uiState.sources, uiState.selectedSourceId) {
+        uiState.sources.find { it.id == uiState.selectedSourceId }?.name
+    }
     val isNightMode = uiState.readerThemeMode == ReaderThemeMode.NIGHT_MODE
-    val hasUnreadVisible = visibleArticles.any { it.id !in uiState.readArticleIds }
+    val hasUnreadVisible by remember(visibleArticles, uiState.readArticleIds) {
+        derivedStateOf { visibleArticles.any { it.id !in uiState.readArticleIds } }
+    }
+    val showScrollToTop by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 3 }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            AnimatedVisibility(
+                visible = showScrollToTop,
+                enter = scaleIn(tween(180)) + fadeIn(tween(180)),
+                exit = scaleOut(tween(150)) + fadeOut(tween(150))
+            ) {
+                SmallFloatingActionButton(
+                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.testTag("scroll_to_top_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ArrowUpward,
+                        contentDescription = "အပေါ်ဆုံးသို့"
+                    )
+                }
+            }
+        },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -136,9 +195,10 @@ fun NewsFeedScreen(
                         )
                         val subText = when {
                             uiState.showSavedOnly -> "အော့ဖ်လိုင်းသိမ်းပြီး • ${visibleArticles.size} ပုဒ်"
-                            uiState.isOfflineMode -> "အော့ဖ်လိုင်းမုဒ် • ${visibleArticles.size} ပုဒ် (၃-၄ ရက်)"
-                            uiState.lastUpdatedLabel.isNotBlank() -> "၃-၄ ရက်သတင်း • ${uiState.lastUpdatedLabel}"
-                            else -> "၃မိနစ်တိုင်း အလိုအလျောက် • ၃-၄ ရက်သတင်း"
+                            uiState.isOfflineMode -> "အော့ဖ်လိုင်းမုဒ် • ${visibleArticles.size} ပုဒ် (၇ ရက်)"
+                            uiState.dataSaverEnabled -> "ဒေတာချွေတာမုဒ် • ${visibleArticles.size} ပုဒ် (၇ ရက်)"
+                            uiState.lastUpdatedLabel.isNotBlank() -> "၇ ရက်သတင်း • ${uiState.lastUpdatedLabel}"
+                            else -> "၃မိနစ်တိုင်း အလိုအလျောက် • ၇ ရက်သတင်း"
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -149,6 +209,13 @@ fun NewsFeedScreen(
                                     imageVector = Icons.Default.CloudOff,
                                     contentDescription = "အော့ဖ်လိုင်း",
                                     tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            } else if (uiState.dataSaverEnabled) {
+                                Icon(
+                                    imageVector = Icons.Default.DataSaverOn,
+                                    contentDescription = "ဒေတာချွေတာမုဒ်",
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(13.dp)
                                 )
                             }
@@ -212,7 +279,7 @@ fun NewsFeedScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            // Compact Unread-Only / Saved / Mark-All-Read Strip
+            // Compact Unread-Only / Saved / Data Saver / Mark-All-Read Strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -259,6 +326,25 @@ fun NewsFeedScreen(
                     modifier = Modifier.testTag("filter_saved_only_chip")
                 )
 
+                FilterChip(
+                    selected = uiState.dataSaverEnabled,
+                    onClick = { onToggleDataSaver(!uiState.dataSaverEnabled) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.DataSaverOn,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "ဒေတာချွေတာ",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    },
+                    modifier = Modifier.testTag("filter_data_saver_chip")
+                )
+
                 if (hasUnreadVisible) {
                     TextButton(
                         onClick = onMarkAllRead,
@@ -279,7 +365,11 @@ fun NewsFeedScreen(
                 }
             }
 
-            AnimatedVisibility(visible = searchExpanded || uiState.searchQuery.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = searchExpanded || uiState.searchQuery.isNotEmpty(),
+                enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
+            ) {
                 OutlinedTextField(
                     value = uiState.searchQuery,
                     onValueChange = onSearchChange,
@@ -303,29 +393,35 @@ fun NewsFeedScreen(
                 )
             }
 
-            uiState.statusBanner?.let { banner ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer
-                ) {
-                    Row(
+            AnimatedVisibility(
+                visible = uiState.statusBanner != null,
+                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+            ) {
+                uiState.statusBanner?.let { banner ->
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer
                     ) {
-                        Text(
-                            text = banner,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = onDismissBanner) {
-                            Text("ပိတ်မည်")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = banner,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onDismissBanner) {
+                                Text("ပိတ်မည်")
+                            }
                         }
                     }
                 }
@@ -446,6 +542,7 @@ fun NewsFeedScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = listState,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("news_feed_list"),
@@ -453,7 +550,7 @@ fun NewsFeedScreen(
                                     start = 14.dp,
                                     end = 14.dp,
                                     top = 6.dp,
-                                    bottom = 24.dp
+                                    bottom = 28.dp
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -467,13 +564,17 @@ fun NewsFeedScreen(
                                         article = article,
                                         isRead = article.id in uiState.readArticleIds,
                                         isBookmarked = article.id in uiState.bookmarkedArticleIds,
+                                        dataSaverEnabled = uiState.dataSaverEnabled,
                                         readingProgress = uiState.readingProgressMap[article.id] ?: 0f,
                                         isSelected = article.id == selectedArticleId,
                                         onToggleBookmark = { onToggleBookmark(article) },
                                         onClick = { onArticleClick(article) },
                                         modifier = Modifier
                                             .widthIn(max = 760.dp)
-                                            .animateItem()
+                                            .animateItem(
+                                                fadeInSpec = tween(200),
+                                                fadeOutSpec = tween(150)
+                                            )
                                     )
                                 }
                             }
@@ -490,16 +591,18 @@ private fun ArticleHeaderCard(
     article: NewsArticle,
     isRead: Boolean,
     isBookmarked: Boolean,
+    dataSaverEnabled: Boolean,
     readingProgress: Float,
     isSelected: Boolean,
     onToggleBookmark: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val contentBlurModifier = if (isRead) {
         Modifier
-            .blur(2.5.dp)
-            .alpha(0.58f)
+            .blur(1.6.dp)
+            .graphicsLayer { alpha = 0.60f }
     } else {
         Modifier
     }
@@ -649,9 +752,17 @@ private fun ArticleHeaderCard(
                     }
                 }
 
-                if (!article.imageUrl.isNullOrBlank()) {
+                if (!dataSaverEnabled && !article.imageUrl.isNullOrBlank()) {
+                    val imageRequest = remember(article.imageUrl, dataSaverEnabled) {
+                        ImageRequest.Builder(context)
+                            .data(article.imageUrl)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .networkCachePolicy(CachePolicy.ENABLED)
+                            .crossfade(true)
+                            .build()
+                    }
                     SubcomposeAsyncImage(
-                        model = article.imageUrl,
+                        model = imageRequest,
                         contentDescription = article.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

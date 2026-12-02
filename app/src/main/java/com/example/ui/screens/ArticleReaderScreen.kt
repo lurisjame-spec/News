@@ -5,9 +5,15 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,6 +86,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.model.NewsArticle
 import com.example.model.ReaderThemeMode
 import com.example.ui.theme.BurmaTeal
@@ -134,6 +142,7 @@ fun ArticleReaderScreen(
     article: NewsArticle,
     isLoadingFullBody: Boolean,
     isBookmarked: Boolean,
+    dataSaverEnabled: Boolean,
     savedReadingProgress: Float,
     hasPreviousArticle: Boolean,
     hasNextArticle: Boolean,
@@ -182,7 +191,6 @@ fun ArticleReaderScreen(
     val scrollState = rememberScrollState()
     var restoredArticleId by remember { mutableStateOf<String?>(null) }
 
-    // Reset or restore saved reading scroll position when article changes
     LaunchedEffect(article.id) {
         if (restoredArticleId != article.id) {
             if (savedReadingProgress <= 0.02f) {
@@ -411,165 +419,192 @@ fun ArticleReaderScreen(
                     )
                 }
 
-                Column(
+                AnimatedContent(
+                    targetState = article,
+                    contentKey = { it.id },
+                    transitionSpec = {
+                        (slideInHorizontally(
+                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            initialOffsetX = { it / 6 }
+                        ) + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(
+                                animationSpec = tween(180, easing = FastOutSlowInEasing),
+                                targetOffsetX = { -it / 6 }
+                            ) + fadeOut(tween(150)))
+                    },
+                    label = "reader_article_switch",
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(scrollState)
-                        .padding(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = if (isFullscreen) 18.dp else 12.dp,
-                            bottom = if (isFullscreen) 96.dp else 24.dp
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                ) { activeArticle ->
+                    val activeBodyText = activeArticle.content.ifBlank { activeArticle.summary }
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 760.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .fillMaxSize()
+                            .verticalScroll(scrollState)
+                            .padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = if (isFullscreen) 18.dp else 12.dp,
+                                bottom = if (isFullscreen) 96.dp else 24.dp
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (!isFullscreen) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = colors.surface,
-                                tonalElevation = 1.dp,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 760.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            if (!isFullscreen) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = colors.surface,
+                                    tonalElevation = 1.dp,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilterChip(
-                                            selected = readerThemeMode == ReaderThemeMode.READ_MODE,
-                                            onClick = { onSelectTheme(ReaderThemeMode.READ_MODE) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Default.MenuBook,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            },
-                                            label = { Text("စာဖတ်မုဒ်") },
-                                            modifier = Modifier.testTag("reader_theme_read_mode")
-                                        )
-                                        FilterChip(
-                                            selected = readerThemeMode == ReaderThemeMode.NIGHT_MODE,
-                                            onClick = { onSelectTheme(ReaderThemeMode.NIGHT_MODE) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Default.DarkMode,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            },
-                                            label = { Text("ညမုဒ်") },
-                                            modifier = Modifier.testTag("reader_theme_night_mode")
-                                        )
-                                    }
-
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = { onAdjustFontScale(-0.1f) },
-                                            modifier = Modifier.testTag("reader_font_decrease")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.TextDecrease,
-                                                contentDescription = "စာလုံးသေးရန်",
-                                                tint = colors.title,
-                                                modifier = Modifier.size(18.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FilterChip(
+                                                selected = readerThemeMode == ReaderThemeMode.READ_MODE,
+                                                onClick = { onSelectTheme(ReaderThemeMode.READ_MODE) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.MenuBook,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                },
+                                                label = { Text("စာဖတ်မုဒ်") },
+                                                modifier = Modifier.testTag("reader_theme_read_mode")
+                                            )
+                                            FilterChip(
+                                                selected = readerThemeMode == ReaderThemeMode.NIGHT_MODE,
+                                                onClick = { onSelectTheme(ReaderThemeMode.NIGHT_MODE) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.DarkMode,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                },
+                                                label = { Text("ညမုဒ်") },
+                                                modifier = Modifier.testTag("reader_theme_night_mode")
                                             )
                                         }
-                                        Text(
-                                            text = "${(fontScale * 100).toInt()}%",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.accent
-                                        )
-                                        IconButton(
-                                            onClick = { onAdjustFontScale(0.1f) },
-                                            modifier = Modifier.testTag("reader_font_increase")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.TextIncrease,
-                                                contentDescription = "စာလုံးကြီးရန်",
-                                                tint = colors.title,
-                                                modifier = Modifier.size(18.dp)
+
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { onAdjustFontScale(-0.1f) },
+                                                modifier = Modifier.testTag("reader_font_decrease")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.TextDecrease,
+                                                    contentDescription = "စာလုံးသေးရန်",
+                                                    tint = colors.title,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = "${(fontScale * 100).toInt()}%",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.accent
                                             )
+                                            IconButton(
+                                                onClick = { onAdjustFontScale(0.1f) },
+                                                modifier = Modifier.testTag("reader_font_increase")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.TextIncrease,
+                                                    contentDescription = "စာလုံးကြီးရန်",
+                                                    tint = colors.title,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        if (!article.imageUrl.isNullOrBlank()) {
-                            SubcomposeAsyncImage(
-                                model = article.imageUrl,
-                                contentDescription = article.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(16f / 9f)
-                                    .clip(RoundedCornerShape(18.dp))
-                            )
-                        }
-
-                        ElevatedCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.elevatedCardColors(containerColor = colors.surface),
-                            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = article.title,
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontFamily = UbuntuMyanmarFamily,
-                                        fontSize = (22f * fontScale).sp,
-                                        lineHeight = (33f * fontScale).sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = colors.title
+                            if (!dataSaverEnabled && !activeArticle.imageUrl.isNullOrBlank()) {
+                                val heroRequest = remember(activeArticle.imageUrl, dataSaverEnabled) {
+                                    ImageRequest.Builder(context)
+                                        .data(activeArticle.imageUrl)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .networkCachePolicy(CachePolicy.ENABLED)
+                                        .crossfade(true)
+                                        .build()
+                                }
+                                SubcomposeAsyncImage(
+                                    model = heroRequest,
+                                    contentDescription = activeArticle.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(16f / 9f)
+                                        .clip(RoundedCornerShape(18.dp))
                                 )
+                            }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                            ElevatedCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.elevatedCardColors(containerColor = colors.surface),
+                                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Text(
-                                        text = buildString {
-                                            append(article.sourceName)
-                                            if (!article.author.isNullOrBlank()) {
-                                                append(" • ${article.author}")
-                                            }
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.accent
+                                        text = activeArticle.title,
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontFamily = UbuntuMyanmarFamily,
+                                            fontSize = (22f * fontScale).sp,
+                                            lineHeight = (33f * fontScale).sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = colors.title
                                     )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = buildString {
+                                                append(activeArticle.sourceName)
+                                                if (!activeArticle.author.isNullOrBlank()) {
+                                                    append(" • ${activeArticle.author}")
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.accent
+                                        )
+                                        Text(
+                                            text = activeArticle.publishedLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.muted
+                                        )
+                                    }
+
                                     Text(
-                                        text = article.publishedLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.muted
+                                        text = activeBodyText,
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontFamily = UbuntuMyanmarFamily,
+                                            fontSize = (16f * fontScale).sp,
+                                            lineHeight = (29f * fontScale).sp
+                                        ),
+                                        color = colors.body
                                     )
                                 }
-
-                                Text(
-                                    text = fullBodyText,
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontFamily = UbuntuMyanmarFamily,
-                                        fontSize = (16f * fontScale).sp,
-                                        lineHeight = (29f * fontScale).sp
-                                    ),
-                                    color = colors.body
-                                )
                             }
                         }
                     }
@@ -579,8 +614,8 @@ fun ArticleReaderScreen(
 
         AnimatedVisibility(
             visible = isFullscreen,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(150)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()

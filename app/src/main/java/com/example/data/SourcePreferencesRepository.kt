@@ -45,6 +45,7 @@ class SourcePreferencesRepository(private val context: Context) {
         val BOOKMARKED_ARTICLE_IDS = stringSetPreferencesKey("bookmarked_article_ids")
         val READING_PROGRESS_JSON = stringPreferencesKey("reading_progress_json")
         val UNREAD_ONLY_FILTER = booleanPreferencesKey("unread_only_filter")
+        val DATA_SAVER_ENABLED = booleanPreferencesKey("data_saver_enabled")
     }
 
     val sourcesFlow: Flow<List<NewsSource>> = context.newsDataStore.data.map { prefs ->
@@ -102,6 +103,10 @@ class SourcePreferencesRepository(private val context: Context) {
 
     val unreadOnlyFilterFlow: Flow<Boolean> = context.newsDataStore.data.map { prefs ->
         prefs[Keys.UNREAD_ONLY_FILTER] ?: false
+    }
+
+    val dataSaverEnabledFlow: Flow<Boolean> = context.newsDataStore.data.map { prefs ->
+        prefs[Keys.DATA_SAVER_ENABLED] ?: false
     }
 
     suspend fun saveSources(sources: List<NewsSource>) {
@@ -184,6 +189,12 @@ class SourcePreferencesRepository(private val context: Context) {
     suspend fun setUnreadOnlyFilter(enabled: Boolean) {
         context.newsDataStore.edit { prefs ->
             prefs[Keys.UNREAD_ONLY_FILTER] = enabled
+        }
+    }
+
+    suspend fun setDataSaverEnabled(enabled: Boolean) {
+        context.newsDataStore.edit { prefs ->
+            prefs[Keys.DATA_SAVER_ENABLED] = enabled
         }
     }
 }

@@ -62,7 +62,7 @@ fun AddSourceDialog(
                     style = MaterialTheme.typography.titleLarge
                 )
                 Text(
-                    text = "မည်သည့် မြန်မာ သို့မဟုတ် နိုင်ငံတကာ သတင်းဝက်ဘ်ဆိုဒ် / RSS လင့်ခ်မဆို ထည့်သွင်းနိုင်ပါသည်။",
+                    text = "RSS ပါသော ဆိုဒ်များအပြင် RSS မရှိသော သတင်းဝက်ဘ်ဆိုဒ်များ (ဥပမာ - elevenmyanmar.com) ကိုပါ တိုက်ရိုက်ထည့်သွင်းနိုင်ပါသည်။",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -71,7 +71,7 @@ fun AddSourceDialog(
                     value = websiteUrl,
                     onValueChange = { websiteUrl = it },
                     label = { Text("ဝက်ဘ်ဆိုဒ် သို့မဟုတ် RSS URL") },
-                    placeholder = { Text("https://elevenmyanmar.com/rss.xml") },
+                    placeholder = { Text("https://elevenmyanmar.com/") },
                     singleLine = true,
                     enabled = !isLoading,
                     shape = RoundedCornerShape(14.dp),
@@ -124,8 +124,8 @@ fun AddSourceDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val quickSites = listOf(
+                        Triple("Eleven Myanmar", "https://elevenmyanmar.com/", NewsCategory.BURMA),
                         Triple("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", NewsCategory.WORLD),
-                        Triple("NPR World", "https://feeds.npr.org/1004/rss.xml", NewsCategory.WORLD),
                         Triple("The Verge", "https://www.theverge.com/rss/index.xml", NewsCategory.SPORTS)
                     )
                     quickSites.forEach { (qName, qUrl, qCat) ->

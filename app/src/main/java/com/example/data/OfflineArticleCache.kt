@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private const val TAG = "OfflineArticleCache"
-private const val FOUR_DAYS_MILLIS = 4L * 24L * 60L * 60L * 1000L
+private const val SEVEN_DAYS_MILLIS = 7L * 24L * 60L * 60L * 1000L
 
 class OfflineArticleCache(context: Context) {
 
@@ -36,7 +36,7 @@ class OfflineArticleCache(context: Context) {
             runCatching {
                 val raw = cacheFile.readText(Charsets.UTF_8)
                 val parsed = adapter.fromJson(raw).orEmpty()
-                val cutoff = System.currentTimeMillis() - FOUR_DAYS_MILLIS
+                val cutoff = System.currentTimeMillis() - SEVEN_DAYS_MILLIS
                 parsed
                     .filter { it.publishedEpochMillis >= cutoff }
                     .sortedByDescending { it.publishedEpochMillis }
@@ -49,7 +49,7 @@ class OfflineArticleCache(context: Context) {
     suspend fun saveArticles(articles: List<NewsArticle>) = withContext(Dispatchers.IO) {
         mutex.withLock {
             runCatching {
-                val cutoff = System.currentTimeMillis() - FOUR_DAYS_MILLIS
+                val cutoff = System.currentTimeMillis() - SEVEN_DAYS_MILLIS
                 val filtered = articles
                     .filter { it.publishedEpochMillis >= cutoff }
                     .distinctBy { it.articleUrl }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Notifications
@@ -68,6 +69,7 @@ fun CategorySlideBarContent(
     sources: List<NewsSource>,
     articleCounts: Map<NewsCategory, Int>,
     notificationsEnabled: Boolean,
+    dataSaverEnabled: Boolean,
     onSelectCategory: (NewsCategory) -> Unit,
     onSelectSavedOnly: () -> Unit,
     onSelectSourceFilter: (String?) -> Unit,
@@ -75,6 +77,7 @@ fun CategorySlideBarContent(
     onRemoveSource: (String) -> Unit,
     onRestoreDefaults: () -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
+    onToggleDataSaver: (Boolean) -> Unit,
     onOpenAddWebsite: () -> Unit,
     onOpenCreditsPolicy: () -> Unit,
     onSignOut: () -> Unit,
@@ -201,7 +204,7 @@ fun CategorySlideBarContent(
                 }
             }
 
-            // Phone Notification Toggle
+            // Phone Notification & Data Saver Toggles
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -209,36 +212,70 @@ fun CategorySlideBarContent(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 1.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Notifications,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Text(
-                            text = "သတင်းအသိပေးချက်",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                text = "သတင်းအသိပေးချက်",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Switch(
+                            checked = notificationsEnabled,
+                            onCheckedChange = onToggleNotifications,
+                            modifier = Modifier.testTag("drawer_notifications_switch")
                         )
                     }
-                    Switch(
-                        checked = notificationsEnabled,
-                        onCheckedChange = onToggleNotifications,
-                        modifier = Modifier.testTag("drawer_notifications_switch")
-                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DataSaverOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                text = "ဒေတာချွေတာမုဒ်",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Switch(
+                            checked = dataSaverEnabled,
+                            onCheckedChange = onToggleDataSaver,
+                            modifier = Modifier.testTag("drawer_data_saver_switch")
+                        )
+                    }
                 }
             }
 

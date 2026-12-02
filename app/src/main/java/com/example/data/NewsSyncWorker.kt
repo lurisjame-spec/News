@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "NewsSyncWorker"
-private const val FOUR_DAYS_MILLIS = 4L * 24L * 60L * 60L * 1000L
+private const val SEVEN_DAYS_MILLIS = 7L * 24L * 60L * 60L * 1000L
 
 class NewsSyncWorker(
     appContext: Context,
@@ -38,7 +38,9 @@ class NewsSyncWorker(
             val activeSources = prefs.sourcesFlow.first().filter { it.isEnabled }
             if (activeSources.isEmpty()) return Result.success()
 
-            val cutoffMillis = System.currentTimeMillis() - FOUR_DAYS_MILLIS
+            val dataSaverEnabled = prefs.dataSaverEnabledFlow.first()
+            val cutoffMillis = System.currentTimeMillis() - SEVEN_DAYS_MILLIS
+
             val fetchedRecent = coroutineScope {
                 activeSources.map { source ->
                     async {
@@ -64,53 +66,57 @@ class NewsSyncWorker(
                 }
             }
 
-            // Download full text for newly arrived or incomplete articles so offline reading is ready
-            val limiter = Semaphore(4)
-            val enriched = coroutineScope {
-                merged.map { article ->
-                    async {
-                        val needsFullBody = article.content.length < 450 || !article.content.contains("\n\n")
-                        if (!needsFullBody) return@async article
-                        limiter.withPermit {
-                            val fullBody = runCatching {
-                                feedService.fetchFullArticleParagraphs(article.articleUrl)
-                            }.getOrNull()
-                            if (!fullBody.isNullOrBlank() && fullBody.length > article.content.length) {
-                                article.copy(content = fullBody)
-                            } else {
-                                article
+            // In Data Saver mode, skip bulk full-body & image downloads in background
+            val finalArticles = if (dataSaverEnabled) {
+                merged
+            } else {
+                val limiter = Semaphore(4)
+                val enriched = coroutineScope {
+                    merged.map { article ->
+                        async {
+                            val needsFullBody = article.content.length < 450 || !article.content.contains("\n\n")
+                            if (!needsFullBody) return@async article
+                            limiter.withPermit {
+                                val fullBody = runCatching {
+                                    feedService.fetchFullArticleParagraphs(article.articleUrl)
+                                }.getOrNull()
+                                if (!fullBody.isNullOrBlank() && fullBody.length > article.content.length) {
+                                    article.copy(content = fullBody)
+                                } else {
+                                    article
+                                }
                             }
                         }
+                    }.awaitAll()
+                }
+
+                val imageLoader = applicationContext.imageLoader
+                enriched.mapNotNull { it.imageUrl }
+                    .distinct()
+                    .take(40)
+                    .forEach { imageUrl ->
+                        val request = ImageRequest.Builder(applicationContext)
+                            .data(imageUrl)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .networkCachePolicy(CachePolicy.ENABLED)
+                            .build()
+                        imageLoader.enqueue(request)
                     }
-                }.awaitAll()
+                enriched
             }
 
-            offlineCache.saveArticles(enriched)
-
-            // Pre-cache images to Coil disk cache for offline viewing
-            val imageLoader = applicationContext.imageLoader
-            enriched.mapNotNull { it.imageUrl }
-                .distinct()
-                .take(40)
-                .forEach { imageUrl ->
-                    val request = ImageRequest.Builder(applicationContext)
-                        .data(imageUrl)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .networkCachePolicy(CachePolicy.ENABLED)
-                        .build()
-                    imageLoader.enqueue(request)
-                }
+            offlineCache.saveArticles(finalArticles)
 
             val knownUrls = prefs.knownArticleUrlsFlow.first()
             val notificationsEnabled = prefs.notificationsEnabledFlow.first()
             if (knownUrls.isEmpty()) {
-                prefs.saveKnownArticleUrls(enriched.map { it.articleUrl }.take(450).toSet())
+                prefs.saveKnownArticleUrls(finalArticles.map { it.articleUrl }.take(600).toSet())
             } else {
-                val newlyAdded = enriched.filter { it.articleUrl !in knownUrls }
+                val newlyAdded = finalArticles.filter { it.articleUrl !in knownUrls }
                 if (newlyAdded.isNotEmpty()) {
-                    val updatedKnown = (enriched.map { it.articleUrl } + knownUrls)
+                    val updatedKnown = (finalArticles.map { it.articleUrl } + knownUrls)
                         .distinct()
-                        .take(450)
+                        .take(600)
                         .toSet()
                     prefs.saveKnownArticleUrls(updatedKnown)
                     if (notificationsEnabled) {
