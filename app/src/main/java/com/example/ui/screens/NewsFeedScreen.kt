@@ -6,8 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -31,7 +29,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Bookmarks
@@ -52,6 +51,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,7 +59,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,6 +109,8 @@ fun NewsFeedScreen(
     onToggleSavedOnly: () -> Unit,
     onToggleDataSaver: (Boolean) -> Unit,
     onMarkAllRead: () -> Unit,
+    onPreviousPage: () -> Unit,
+    onNextPage: () -> Unit,
     onToggleBookmark: (NewsArticle) -> Unit,
     onArticleClick: (NewsArticle) -> Unit,
     onDismissBanner: () -> Unit,
@@ -117,6 +118,7 @@ fun NewsFeedScreen(
 ) {
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
     val visibleArticles = remember(
         uiState.articles,
         uiState.savedArticles,
@@ -129,6 +131,11 @@ fun NewsFeedScreen(
     ) {
         uiState.visibleArticles
     }
+    val pagedArticles = remember(visibleArticles, uiState.safeCurrentPage, uiState.pageSize) {
+        val start = uiState.safeCurrentPage * uiState.pageSize
+        visibleArticles.drop(start).take(uiState.pageSize)
+    }
+
     val activeSourceName = remember(uiState.sources, uiState.selectedSourceId) {
         uiState.sources.find { it.id == uiState.selectedSourceId }?.name
     }
@@ -136,32 +143,10 @@ fun NewsFeedScreen(
     val hasUnreadVisible by remember(visibleArticles, uiState.readArticleIds) {
         derivedStateOf { visibleArticles.any { it.id !in uiState.readArticleIds } }
     }
-    val showScrollToTop by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 3 }
-    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        floatingActionButton = {
-            AnimatedVisibility(
-                visible = showScrollToTop,
-                enter = scaleIn(tween(180)) + fadeIn(tween(180)),
-                exit = scaleOut(tween(150)) + fadeOut(tween(150))
-            ) {
-                SmallFloatingActionButton(
-                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.testTag("scroll_to_top_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowUpward,
-                        contentDescription = "အပေါ်ဆုံးသို့"
-                    )
-                }
-            }
-        },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -279,7 +264,7 @@ fun NewsFeedScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            // Compact Unread-Only / Saved / Data Saver / Mark-All-Read Strip
+            // Compact Filter Strip (Data Saver chip only appears while active and auto-hides when closed)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -326,24 +311,33 @@ fun NewsFeedScreen(
                     modifier = Modifier.testTag("filter_saved_only_chip")
                 )
 
-                FilterChip(
-                    selected = uiState.dataSaverEnabled,
-                    onClick = { onToggleDataSaver(!uiState.dataSaverEnabled) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.DataSaverOn,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = "ဒေတာချွေတာ",
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    },
-                    modifier = Modifier.testTag("filter_data_saver_chip")
-                )
+                AnimatedVisibility(visible = uiState.dataSaverEnabled) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { onToggleDataSaver(false) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.DataSaverOn,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "ဒေတာချွေတာမုဒ် ပိတ်ရန်",
+                                modifier = Modifier.size(14.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "ဒေတာချွေတာ",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        },
+                        modifier = Modifier.testTag("filter_data_saver_chip")
+                    )
+                }
 
                 if (hasUnreadVisible) {
                     TextButton(
@@ -500,7 +494,7 @@ fun NewsFeedScreen(
                             .weight(1f)
                             .fillMaxWidth()
                     ) {
-                        if (visibleArticles.isEmpty()) {
+                        if (pagedArticles.isEmpty()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -550,13 +544,13 @@ fun NewsFeedScreen(
                                     start = 14.dp,
                                     end = 14.dp,
                                     top = 6.dp,
-                                    bottom = 28.dp
+                                    bottom = 24.dp
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 items(
-                                    items = visibleArticles,
+                                    items = pagedArticles,
                                     key = { it.id },
                                     contentType = { "article_header" }
                                 ) { article ->
@@ -577,10 +571,90 @@ fun NewsFeedScreen(
                                             )
                                     )
                                 }
+
+                                // 10-per-page bottom pagination icons revealed when scrolling down
+                                item(key = "feed_pagination_footer", contentType = "pagination") {
+                                    FeedPaginationBar(
+                                        currentPage = uiState.safeCurrentPage,
+                                        totalPages = uiState.totalPages,
+                                        totalCount = visibleArticles.size,
+                                        onPreviousPage = {
+                                            onPreviousPage()
+                                            scope.launch { listState.animateScrollToItem(0) }
+                                        },
+                                        onNextPage = {
+                                            onNextPage()
+                                            scope.launch { listState.animateScrollToItem(0) }
+                                        },
+                                        modifier = Modifier
+                                            .widthIn(max = 760.dp)
+                                            .padding(top = 6.dp, bottom = 10.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedPaginationBar(
+    currentPage: Int,
+    totalPages: Int,
+    totalCount: Int,
+    onPreviousPage: () -> Unit,
+    onNextPage: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            FilledTonalIconButton(
+                onClick = onPreviousPage,
+                enabled = currentPage > 0,
+                modifier = Modifier.testTag("feed_previous_page_icon")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.NavigateBefore,
+                    contentDescription = "ယခင် စာမျက်နှာ"
+                )
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "စာမျက်နှာ ${currentPage + 1} / $totalPages",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "စုစုပေါင်း $totalCount ပုဒ် (တစ်မျက်နှာ ၁၀ ပုဒ်)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            FilledTonalIconButton(
+                onClick = onNextPage,
+                enabled = currentPage < totalPages - 1,
+                modifier = Modifier.testTag("feed_next_page_icon")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                    contentDescription = "နောက် စာမျက်နှာ"
+                )
             }
         }
     }

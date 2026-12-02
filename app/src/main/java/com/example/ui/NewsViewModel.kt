@@ -63,6 +63,8 @@ data class NewsUiState(
     val showUnreadOnly: Boolean = false,
     val dataSaverEnabled: Boolean = false,
     val searchQuery: String = "",
+    val currentPage: Int = 0,
+    val pageSize: Int = 10,
     val readerThemeMode: ReaderThemeMode = ReaderThemeMode.READ_MODE,
     val readerFontScale: Float = 1.0f,
     val isFullscreenReader: Boolean = false,
@@ -108,6 +110,20 @@ data class NewsUiState(
     val unreadCountInFeed: Int
         get() = articles.count { it.id !in readArticleIds }
 
+    val totalPages: Int
+        get() = ((visibleArticles.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+
+    val safeCurrentPage: Int
+        get() = currentPage.coerceIn(0, totalPages - 1)
+
+    val pagedArticles: List<NewsArticle>
+        get() {
+            val all = visibleArticles
+            if (all.isEmpty()) return emptyList()
+            val start = safeCurrentPage * pageSize
+            return all.drop(start).take(pageSize)
+        }
+
     val activeReaderQueue: List<NewsArticle>
         get() {
             val allById = (articles + savedArticles).associateBy { it.id }
@@ -143,6 +159,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
     private var offlineSyncJob: Job? = null
     private var autoUpdateJob: Job? = null
+    private var bannerAutoCloseJob: Job? = null
     private var knownArticleUrls: Set<String> = emptySet()
 
     init {
@@ -231,6 +248,28 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(dataSaverEnabled = enabled) }
                 }
             }
+            launch {
+                _uiState.collect { state ->
+                    val banner = state.statusBanner
+                    if (banner == null) {
+                        bannerAutoCloseJob?.cancel()
+                    } else if (banner != lastScheduledBanner) {
+                        lastScheduledBanner = banner
+                        scheduleBannerAutoClose()
+                    }
+                }
+            }
+        }
+    }
+
+    private var lastScheduledBanner: String? = null
+
+    private fun scheduleBannerAutoClose() {
+        bannerAutoCloseJob?.cancel()
+        bannerAutoCloseJob = viewModelScope.launch {
+            delay(2800L)
+            lastScheduledBanner = null
+            _uiState.update { it.copy(statusBanner = null) }
         }
     }
 
@@ -291,7 +330,8 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedCategory = category,
                 selectedSourceId = null,
-                showSavedOnly = false
+                showSavedOnly = false,
+                currentPage = 0
             )
         }
     }
@@ -301,7 +341,8 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedSourceId = sourceId,
                 selectedCategory = if (sourceId != null) NewsCategory.ALL else it.selectedCategory,
-                showSavedOnly = false
+                showSavedOnly = false,
+                currentPage = 0
             )
         }
     }
@@ -310,7 +351,8 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 showSavedOnly = enabled,
-                selectedSourceId = if (enabled) null else it.selectedSourceId
+                selectedSourceId = if (enabled) null else it.selectedSourceId,
+                currentPage = 0
             )
         }
     }
@@ -319,7 +361,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         val next = !_uiState.value.showUnreadOnly
         viewModelScope.launch {
             prefsRepository.setUnreadOnlyFilter(next)
-            _uiState.update { it.copy(showUnreadOnly = next) }
+            _uiState.update { it.copy(showUnreadOnly = next, currentPage = 0) }
         }
     }
 
@@ -330,9 +372,9 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     dataSaverEnabled = enabled,
                     statusBanner = if (enabled) {
-                        "ဒေတာချွေတာမုဒ် ဖွင့်လိုက်ပါပြီ (ပုံများနှင့် အလိုအလျောက်ဒေါင်းလုဒ်များ ပိတ်ထားမည်)"
+                        "ဒေတာချွေတာမုဒ် ဖွင့်လိုက်ပါပြီ"
                     } else {
-                        "ဒေတာချွေတာမုဒ် ပိတ်လိုက်ပါပြီ"
+                        null
                     }
                 )
             }
@@ -345,7 +387,21 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSearchQuery(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
+        _uiState.update { it.copy(searchQuery = query, currentPage = 0) }
+    }
+
+    fun goToNextPage() {
+        _uiState.update { state ->
+            val next = (state.safeCurrentPage + 1).coerceAtMost(state.totalPages - 1)
+            state.copy(currentPage = next)
+        }
+    }
+
+    fun goToPreviousPage() {
+        _uiState.update { state ->
+            val prev = (state.safeCurrentPage - 1).coerceAtLeast(0)
+            state.copy(currentPage = prev)
+        }
     }
 
     fun setReaderTheme(mode: ReaderThemeMode) {

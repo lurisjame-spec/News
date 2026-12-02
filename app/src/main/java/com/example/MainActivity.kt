@@ -272,6 +272,8 @@ fun BurmaNewsApp(
                                                 onToggleSavedOnly = { viewModel.selectSavedOnly(!uiState.showSavedOnly) },
                                                 onToggleDataSaver = { viewModel.setDataSaverEnabled(it) },
                                                 onMarkAllRead = { viewModel.markAllVisibleAsRead() },
+                                                onPreviousPage = { viewModel.goToPreviousPage() },
+                                                onNextPage = { viewModel.goToNextPage() },
                                                 onToggleBookmark = { viewModel.toggleBookmark(it) },
                                                 onArticleClick = { viewModel.openArticle(it) },
                                                 onDismissBanner = { viewModel.dismissBanner() }
@@ -340,7 +342,10 @@ fun BurmaNewsApp(
                                                 onRemoveSource = { viewModel.removeSource(it) },
                                                 onRestoreDefaults = { viewModel.restoreDefaultSources() },
                                                 onToggleNotifications = handleToggleNotifications,
-                                                onToggleDataSaver = { viewModel.setDataSaverEnabled(it) },
+                                                onToggleDataSaver = {
+                                                    viewModel.setDataSaverEnabled(it)
+                                                    scope.launch { drawerState.close() }
+                                                },
                                                 onOpenAddWebsite = {
                                                     scope.launch { drawerState.close() }
                                                     viewModel.openAddSourceDialog()
@@ -423,6 +428,8 @@ fun BurmaNewsApp(
                                                     onToggleSavedOnly = { viewModel.selectSavedOnly(!uiState.showSavedOnly) },
                                                     onToggleDataSaver = { viewModel.setDataSaverEnabled(it) },
                                                     onMarkAllRead = { viewModel.markAllVisibleAsRead() },
+                                                    onPreviousPage = { viewModel.goToPreviousPage() },
+                                                    onNextPage = { viewModel.goToNextPage() },
                                                     onToggleBookmark = { viewModel.toggleBookmark(it) },
                                                     onArticleClick = { viewModel.openArticle(it) },
                                                     onDismissBanner = { viewModel.dismissBanner() }
