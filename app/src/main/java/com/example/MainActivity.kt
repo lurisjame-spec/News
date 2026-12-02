@@ -86,8 +86,10 @@ fun BurmaNewsAppHost(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isNightMode = uiState.readerThemeMode == ReaderThemeMode.NIGHT_MODE
 
-    LaunchedEffect(notificationArticleUrl, uiState.articles) {
-        if (!notificationArticleUrl.isNullOrBlank() && uiState.articles.isNotEmpty()) {
+    LaunchedEffect(notificationArticleUrl, uiState.articles, uiState.savedArticles) {
+        if (!notificationArticleUrl.isNullOrBlank() &&
+            (uiState.articles.isNotEmpty() || uiState.savedArticles.isNotEmpty())
+        ) {
             viewModel.openArticleByUrl(notificationArticleUrl)
             onConsumedNotificationUrl()
         }
@@ -188,6 +190,10 @@ fun BurmaNewsApp(
                         ArticleReaderScreen(
                             article = selectedArticle,
                             isLoadingFullBody = uiState.isLoadingFullArticle,
+                            isBookmarked = selectedArticle.id in uiState.bookmarkedArticleIds,
+                            savedReadingProgress = uiState.readingProgressMap[selectedArticle.id] ?: 0f,
+                            hasPreviousArticle = uiState.hasPreviousArticle,
+                            hasNextArticle = uiState.hasNextArticle,
                             readerThemeMode = uiState.readerThemeMode,
                             fontScale = uiState.readerFontScale,
                             isFullscreen = true,
@@ -195,6 +201,10 @@ fun BurmaNewsApp(
                             onSelectTheme = { viewModel.setReaderTheme(it) },
                             onAdjustFontScale = { viewModel.adjustReaderFontScale(it) },
                             onToggleFullscreen = { viewModel.setFullscreenReader(false) },
+                            onToggleBookmark = { viewModel.toggleBookmark(selectedArticle) },
+                            onPreviousArticle = { viewModel.openPreviousArticle() },
+                            onNextArticle = { viewModel.openNextArticle() },
+                            onSaveReadingProgress = { id, progress -> viewModel.saveReadingProgress(id, progress) },
                             onBack = { viewModel.closeArticle() }
                         )
                     } else {
@@ -207,10 +217,13 @@ fun BurmaNewsApp(
                                         profile = uiState.profile,
                                         selectedCategory = uiState.selectedCategory,
                                         selectedSourceId = uiState.selectedSourceId,
+                                        showSavedOnly = uiState.showSavedOnly,
+                                        savedCount = uiState.savedArticles.size,
                                         sources = uiState.sources,
                                         articleCounts = articleCounts,
                                         notificationsEnabled = uiState.notificationsEnabled,
                                         onSelectCategory = { viewModel.selectCategory(it) },
+                                        onSelectSavedOnly = { viewModel.selectSavedOnly(true) },
                                         onSelectSourceFilter = { viewModel.selectSourceFilter(it) },
                                         onToggleSourceEnabled = { viewModel.toggleSourceEnabled(it) },
                                         onRemoveSource = { viewModel.removeSource(it) },
@@ -234,6 +247,10 @@ fun BurmaNewsApp(
                                             onSearchChange = { viewModel.updateSearchQuery(it) },
                                             onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
                                             onToggleNightMode = { viewModel.toggleNightMode() },
+                                            onToggleUnreadOnly = { viewModel.toggleUnreadOnly() },
+                                            onToggleSavedOnly = { viewModel.selectSavedOnly(!uiState.showSavedOnly) },
+                                            onMarkAllRead = { viewModel.markAllVisibleAsRead() },
+                                            onToggleBookmark = { viewModel.toggleBookmark(it) },
                                             onArticleClick = { viewModel.openArticle(it) },
                                             onDismissBanner = { viewModel.dismissBanner() }
                                         )
@@ -248,6 +265,10 @@ fun BurmaNewsApp(
                                             ArticleReaderScreen(
                                                 article = article,
                                                 isLoadingFullBody = uiState.isLoadingFullArticle,
+                                                isBookmarked = article.id in uiState.bookmarkedArticleIds,
+                                                savedReadingProgress = uiState.readingProgressMap[article.id] ?: 0f,
+                                                hasPreviousArticle = uiState.hasPreviousArticle,
+                                                hasNextArticle = uiState.hasNextArticle,
                                                 readerThemeMode = uiState.readerThemeMode,
                                                 fontScale = uiState.readerFontScale,
                                                 isFullscreen = false,
@@ -255,6 +276,12 @@ fun BurmaNewsApp(
                                                 onSelectTheme = { viewModel.setReaderTheme(it) },
                                                 onAdjustFontScale = { viewModel.adjustReaderFontScale(it) },
                                                 onToggleFullscreen = { viewModel.setFullscreenReader(true) },
+                                                onToggleBookmark = { viewModel.toggleBookmark(article) },
+                                                onPreviousArticle = { viewModel.openPreviousArticle() },
+                                                onNextArticle = { viewModel.openNextArticle() },
+                                                onSaveReadingProgress = { id, progress ->
+                                                    viewModel.saveReadingProgress(id, progress)
+                                                },
                                                 onBack = { viewModel.closeArticle() }
                                             )
                                         }
@@ -268,11 +295,17 @@ fun BurmaNewsApp(
                                             profile = uiState.profile,
                                             selectedCategory = uiState.selectedCategory,
                                             selectedSourceId = uiState.selectedSourceId,
+                                            showSavedOnly = uiState.showSavedOnly,
+                                            savedCount = uiState.savedArticles.size,
                                             sources = uiState.sources,
                                             articleCounts = articleCounts,
                                             notificationsEnabled = uiState.notificationsEnabled,
                                             onSelectCategory = {
                                                 viewModel.selectCategory(it)
+                                                scope.launch { drawerState.close() }
+                                            },
+                                            onSelectSavedOnly = {
+                                                viewModel.selectSavedOnly(true)
                                                 scope.launch { drawerState.close() }
                                             },
                                             onSelectSourceFilter = {
@@ -303,6 +336,10 @@ fun BurmaNewsApp(
                                         ArticleReaderScreen(
                                             article = selectedArticle,
                                             isLoadingFullBody = uiState.isLoadingFullArticle,
+                                            isBookmarked = selectedArticle.id in uiState.bookmarkedArticleIds,
+                                            savedReadingProgress = uiState.readingProgressMap[selectedArticle.id] ?: 0f,
+                                            hasPreviousArticle = uiState.hasPreviousArticle,
+                                            hasNextArticle = uiState.hasNextArticle,
                                             readerThemeMode = uiState.readerThemeMode,
                                             fontScale = uiState.readerFontScale,
                                             isFullscreen = false,
@@ -310,6 +347,12 @@ fun BurmaNewsApp(
                                             onSelectTheme = { viewModel.setReaderTheme(it) },
                                             onAdjustFontScale = { viewModel.adjustReaderFontScale(it) },
                                             onToggleFullscreen = { viewModel.setFullscreenReader(true) },
+                                            onToggleBookmark = { viewModel.toggleBookmark(selectedArticle) },
+                                            onPreviousArticle = { viewModel.openPreviousArticle() },
+                                            onNextArticle = { viewModel.openNextArticle() },
+                                            onSaveReadingProgress = { id, progress ->
+                                                viewModel.saveReadingProgress(id, progress)
+                                            },
                                             onBack = { viewModel.closeArticle() }
                                         )
                                     } else {
@@ -321,6 +364,10 @@ fun BurmaNewsApp(
                                             onSearchChange = { viewModel.updateSearchQuery(it) },
                                             onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
                                             onToggleNightMode = { viewModel.toggleNightMode() },
+                                            onToggleUnreadOnly = { viewModel.toggleUnreadOnly() },
+                                            onToggleSavedOnly = { viewModel.selectSavedOnly(!uiState.showSavedOnly) },
+                                            onMarkAllRead = { viewModel.markAllVisibleAsRead() },
+                                            onToggleBookmark = { viewModel.toggleBookmark(it) },
                                             onArticleClick = { viewModel.openArticle(it) },
                                             onDismissBanner = { viewModel.dismissBanner() }
                                         )

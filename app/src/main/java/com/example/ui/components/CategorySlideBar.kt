@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -62,10 +63,13 @@ fun CategorySlideBarContent(
     profile: ReaderProfile,
     selectedCategory: NewsCategory,
     selectedSourceId: String?,
+    showSavedOnly: Boolean,
+    savedCount: Int,
     sources: List<NewsSource>,
     articleCounts: Map<NewsCategory, Int>,
     notificationsEnabled: Boolean,
     onSelectCategory: (NewsCategory) -> Unit,
+    onSelectSavedOnly: () -> Unit,
     onSelectSourceFilter: (String?) -> Unit,
     onToggleSourceEnabled: (String) -> Unit,
     onRemoveSource: (String) -> Unit,
@@ -254,7 +258,7 @@ fun CategorySlideBarContent(
                 }
 
                 items(NewsCategory.entries) { category ->
-                    val isSelected = selectedCategory == category && selectedSourceId == null
+                    val isSelected = !showSavedOnly && selectedCategory == category && selectedSourceId == null
                     val count = articleCounts[category] ?: 0
                     NavigationDrawerItem(
                         selected = isSelected,
@@ -283,6 +287,37 @@ fun CategorySlideBarContent(
                         modifier = Modifier
                             .height(44.dp)
                             .testTag("drawer_category_${category.name.lowercase()}")
+                    )
+                }
+
+                item {
+                    NavigationDrawerItem(
+                        selected = showSavedOnly,
+                        onClick = onSelectSavedOnly,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Bookmarks,
+                                contentDescription = "သိမ်းဆည်းထားသော သတင်းများ",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "သိမ်းဆည်းထားသော",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        badge = {
+                            Text(
+                                text = savedCount.toString(),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        },
+                        modifier = Modifier
+                            .height(44.dp)
+                            .testTag("drawer_saved_articles_button")
                     )
                 }
 
@@ -320,7 +355,7 @@ fun CategorySlideBarContent(
                 }
 
                 items(sources, key = { it.id }) { source ->
-                    val isSourceFiltered = selectedSourceId == source.id
+                    val isSourceFiltered = !showSavedOnly && selectedSourceId == source.id
                     NavigationDrawerItem(
                         selected = isSourceFiltered,
                         onClick = {

@@ -27,6 +27,12 @@ class SourcePreferencesRepository(private val context: Context) {
     private val sourcesListType = Types.newParameterizedType(List::class.java, NewsSource::class.java)
     private val sourcesAdapter = moshi.adapter<List<NewsSource>>(sourcesListType)
     private val profileAdapter = moshi.adapter(ReaderProfile::class.java)
+    private val progressMapType = Types.newParameterizedType(
+        Map::class.java,
+        String::class.java,
+        Float::class.javaObjectType
+    )
+    private val progressAdapter = moshi.adapter<Map<String, Float>>(progressMapType)
 
     private object Keys {
         val SOURCES_JSON = stringPreferencesKey("news_sources_json")
@@ -36,6 +42,9 @@ class SourcePreferencesRepository(private val context: Context) {
         val READ_ARTICLE_IDS = stringSetPreferencesKey("read_article_ids")
         val KNOWN_ARTICLE_URLS = stringSetPreferencesKey("known_article_urls")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val BOOKMARKED_ARTICLE_IDS = stringSetPreferencesKey("bookmarked_article_ids")
+        val READING_PROGRESS_JSON = stringPreferencesKey("reading_progress_json")
+        val UNREAD_ONLY_FILTER = booleanPreferencesKey("unread_only_filter")
     }
 
     val sourcesFlow: Flow<List<NewsSource>> = context.newsDataStore.data.map { prefs ->
@@ -78,6 +87,23 @@ class SourcePreferencesRepository(private val context: Context) {
         prefs[Keys.NOTIFICATIONS_ENABLED] ?: true
     }
 
+    val bookmarkedArticleIdsFlow: Flow<Set<String>> = context.newsDataStore.data.map { prefs ->
+        prefs[Keys.BOOKMARKED_ARTICLE_IDS] ?: emptySet()
+    }
+
+    val readingProgressFlow: Flow<Map<String, Float>> = context.newsDataStore.data.map { prefs ->
+        val json = prefs[Keys.READING_PROGRESS_JSON]
+        if (json.isNullOrBlank()) {
+            emptyMap()
+        } else {
+            runCatching { progressAdapter.fromJson(json) }.getOrNull() ?: emptyMap()
+        }
+    }
+
+    val unreadOnlyFilterFlow: Flow<Boolean> = context.newsDataStore.data.map { prefs ->
+        prefs[Keys.UNREAD_ONLY_FILTER] ?: false
+    }
+
     suspend fun saveSources(sources: List<NewsSource>) {
         val json = sourcesAdapter.toJson(sources)
         context.newsDataStore.edit { prefs ->
@@ -107,7 +133,15 @@ class SourcePreferencesRepository(private val context: Context) {
     suspend fun markArticleRead(articleId: String) {
         context.newsDataStore.edit { prefs ->
             val current = prefs[Keys.READ_ARTICLE_IDS] ?: emptySet()
-            prefs[Keys.READ_ARTICLE_IDS] = (current + articleId).toList().takeLast(500).toSet()
+            prefs[Keys.READ_ARTICLE_IDS] = (current + articleId).toList().takeLast(1000).toSet()
+        }
+    }
+
+    suspend fun markAllArticlesRead(articleIds: Collection<String>) {
+        if (articleIds.isEmpty()) return
+        context.newsDataStore.edit { prefs ->
+            val current = prefs[Keys.READ_ARTICLE_IDS] ?: emptySet()
+            prefs[Keys.READ_ARTICLE_IDS] = (current + articleIds).toList().takeLast(1000).toSet()
         }
     }
 
@@ -120,6 +154,36 @@ class SourcePreferencesRepository(private val context: Context) {
     suspend fun setNotificationsEnabled(enabled: Boolean) {
         context.newsDataStore.edit { prefs ->
             prefs[Keys.NOTIFICATIONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setBookmarkedIds(ids: Set<String>) {
+        context.newsDataStore.edit { prefs ->
+            prefs[Keys.BOOKMARKED_ARTICLE_IDS] = ids
+        }
+    }
+
+    suspend fun saveReadingProgress(articleId: String, progress: Float) {
+        val clamped = progress.coerceIn(0f, 1f)
+        context.newsDataStore.edit { prefs ->
+            val current = prefs[Keys.READING_PROGRESS_JSON]?.let {
+                runCatching { progressAdapter.fromJson(it) }.getOrNull()
+            } ?: emptyMap()
+            val updated = current.toMutableMap()
+            updated.remove(articleId)
+            updated[articleId] = clamped
+            val trimmed = if (updated.size > 300) {
+                updated.entries.toList().takeLast(300).associate { it.key to it.value }
+            } else {
+                updated
+            }
+            prefs[Keys.READING_PROGRESS_JSON] = progressAdapter.toJson(trimmed)
+        }
+    }
+
+    suspend fun setUnreadOnlyFilter(enabled: Boolean) {
+        context.newsDataStore.edit { prefs ->
+            prefs[Keys.UNREAD_ONLY_FILTER] = enabled
         }
     }
 }

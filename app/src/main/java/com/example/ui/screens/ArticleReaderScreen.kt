@@ -12,12 +12,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -46,10 +52,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +93,10 @@ import com.example.ui.theme.WarmPaperBackground
 import com.example.ui.theme.WarmPaperInk
 import com.example.ui.theme.WarmPaperSecondary
 import com.example.ui.theme.WarmPaperSurface
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.roundToInt
 
 private data class MaterialReaderColors(
     val background: Color,
@@ -110,11 +128,15 @@ private fun readerColorsFor(mode: ReaderThemeMode): MaterialReaderColors {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
 fun ArticleReaderScreen(
     article: NewsArticle,
     isLoadingFullBody: Boolean,
+    isBookmarked: Boolean,
+    savedReadingProgress: Float,
+    hasPreviousArticle: Boolean,
+    hasNextArticle: Boolean,
     readerThemeMode: ReaderThemeMode,
     fontScale: Float,
     isFullscreen: Boolean,
@@ -122,6 +144,10 @@ fun ArticleReaderScreen(
     onSelectTheme: (ReaderThemeMode) -> Unit,
     onAdjustFontScale: (Float) -> Unit,
     onToggleFullscreen: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    onPreviousArticle: () -> Unit,
+    onNextArticle: () -> Unit,
+    onSaveReadingProgress: (String, Float) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -150,6 +176,62 @@ fun ArticleReaderScreen(
         }
         onDispose {
             controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    val scrollState = rememberScrollState()
+    var restoredArticleId by remember { mutableStateOf<String?>(null) }
+
+    // Reset or restore saved reading scroll position when article changes
+    LaunchedEffect(article.id) {
+        if (restoredArticleId != article.id) {
+            if (savedReadingProgress <= 0.02f) {
+                scrollState.scrollTo(0)
+                restoredArticleId = article.id
+            } else {
+                restoredArticleId = null
+            }
+        }
+    }
+
+    LaunchedEffect(article.id, scrollState.maxValue) {
+        if (restoredArticleId != article.id && scrollState.maxValue > 0) {
+            val targetScroll = (savedReadingProgress * scrollState.maxValue).roundToInt()
+            scrollState.scrollTo(targetScroll.coerceIn(0, scrollState.maxValue))
+            restoredArticleId = article.id
+        }
+    }
+
+    val liveProgress by remember {
+        derivedStateOf {
+            val max = scrollState.maxValue
+            if (max <= 0) 0f else (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+        }
+    }
+
+    LaunchedEffect(article.id) {
+        snapshotFlow {
+            val max = scrollState.maxValue
+            if (max <= 0) 0f else (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+        }
+            .debounce(350)
+            .distinctUntilChanged()
+            .collect { progress ->
+                if (restoredArticleId == article.id && progress > 0.01f) {
+                    onSaveReadingProgress(article.id, progress)
+                }
+            }
+    }
+
+    DisposableEffect(article.id) {
+        onDispose {
+            val max = scrollState.maxValue
+            if (max > 0 && restoredArticleId == article.id) {
+                val finalProgress = (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+                if (finalProgress > 0.01f) {
+                    onSaveReadingProgress(article.id, finalProgress)
+                }
+            }
         }
     }
 
@@ -204,6 +286,20 @@ fun ArticleReaderScreen(
                         },
                         actions = {
                             IconButton(
+                                onClick = onToggleBookmark,
+                                modifier = Modifier.testTag("reader_bookmark_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isBookmarked) {
+                                        Icons.Default.Bookmark
+                                    } else {
+                                        Icons.Default.BookmarkBorder
+                                    },
+                                    contentDescription = if (isBookmarked) "သိမ်းထားမှုဖြုတ်ရန်" else "သိမ်းဆည်းရန်",
+                                    tint = if (isBookmarked) colors.accent else colors.title
+                                )
+                            }
+                            IconButton(
                                 onClick = onToggleFullscreen,
                                 modifier = Modifier.testTag("reader_fullscreen_button")
                             ) {
@@ -232,6 +328,65 @@ fun ArticleReaderScreen(
                         }
                     )
                 }
+            },
+            bottomBar = {
+                if (!isFullscreen) {
+                    Surface(
+                        color = colors.surface,
+                        tonalElevation = 3.dp,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            TextButton(
+                                onClick = onPreviousArticle,
+                                enabled = hasPreviousArticle,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("reader_previous_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.NavigateBefore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "ယခင်",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+
+                            Text(
+                                text = "${(liveProgress * 100).roundToInt()}% ဖတ်ပြီး",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accent
+                            )
+
+                            TextButton(
+                                onClick = onNextArticle,
+                                enabled = hasNextArticle,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("reader_next_button")
+                            ) {
+                                Text(
+                                    text = "နောက်တစ်ပုဒ်",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         ) { innerPadding ->
             Column(
@@ -245,18 +400,27 @@ fun ArticleReaderScreen(
                         modifier = Modifier.fillMaxWidth(),
                         color = colors.accent
                     )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { liveProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp),
+                        color = colors.accent,
+                        trackColor = colors.surface
+                    )
                 }
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scrollState)
                         .padding(
                             start = 16.dp,
                             end = 16.dp,
                             top = if (isFullscreen) 18.dp else 12.dp,
-                            bottom = if (isFullscreen) 96.dp else 28.dp
+                            bottom = if (isFullscreen) 96.dp else 24.dp
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -420,7 +584,7 @@ fun ArticleReaderScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 12.dp, vertical = 14.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
@@ -429,10 +593,20 @@ fun ArticleReaderScreen(
                 shadowElevation = 6.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    IconButton(
+                        onClick = onPreviousArticle,
+                        enabled = hasPreviousArticle,
+                        modifier = Modifier.testTag("fullscreen_previous_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.NavigateBefore,
+                            contentDescription = "ယခင်သတင်း"
+                        )
+                    }
                     IconButton(
                         onClick = { onAdjustFontScale(-0.1f) },
                         modifier = Modifier.testTag("fullscreen_font_decrease")
@@ -451,6 +625,20 @@ fun ArticleReaderScreen(
                             imageVector = Icons.Default.TextIncrease,
                             contentDescription = "စာလုံးကြီးရန်",
                             tint = colors.title
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleBookmark,
+                        modifier = Modifier.testTag("fullscreen_bookmark_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isBookmarked) {
+                                Icons.Default.Bookmark
+                            } else {
+                                Icons.Default.BookmarkBorder
+                            },
+                            contentDescription = "သိမ်းဆည်းရန်",
+                            tint = if (isBookmarked) colors.accent else colors.title
                         )
                     }
                     IconButton(
@@ -474,9 +662,20 @@ fun ArticleReaderScreen(
                             tint = colors.accent
                         )
                     }
+                    IconButton(
+                        onClick = onNextArticle,
+                        enabled = hasNextArticle,
+                        modifier = Modifier.testTag("fullscreen_next_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                            contentDescription = "နောက်သတင်း"
+                        )
+                    }
                     FilledTonalButton(
                         onClick = onToggleFullscreen,
                         shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("reader_exit_fullscreen_button")
                     ) {
                         Icon(
@@ -484,7 +683,7 @@ fun ArticleReaderScreen(
                             contentDescription = "ပုံမှန်မြင်ကွင်း",
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.size(6.dp))
+                        Spacer(modifier = Modifier.size(4.dp))
                         Text("ပုံမှန်")
                     }
                 }
