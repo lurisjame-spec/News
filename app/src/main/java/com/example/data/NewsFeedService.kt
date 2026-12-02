@@ -6,6 +6,9 @@ import android.util.Xml
 import com.example.model.NewsArticle
 import com.example.model.NewsSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -42,7 +45,6 @@ class NewsFeedService(
             val uri = URI(normalizedUrl)
             val host = uri.host?.removePrefix("www.") ?: "News Source"
 
-            // Known direct mappings for popular sites entered as webpage URLs
             val knownFeed = resolveKnownFeed(normalizedUrl)
             if (knownFeed != null) {
                 return@withContext DiscoveredSource(
@@ -64,7 +66,6 @@ class NewsFeedService(
                 )
             }
 
-            // Look for <link rel="alternate" type="application/rss+xml|atom+xml" href="...">
             if (responseBody != null) {
                 val discoveredHref = findAlternateFeedLink(responseBody, normalizedUrl)
                 if (discoveredHref != null) {
@@ -79,7 +80,6 @@ class NewsFeedService(
                 }
             }
 
-            // Probe common feed paths (/feed, /rss.xml)
             val baseRoot = "${uri.scheme}://${uri.authority}"
             val candidates = listOf(
                 normalizedUrl.trimEnd('/') + "/feed",
@@ -102,7 +102,6 @@ class NewsFeedService(
                 }
             }
 
-            // Fallback: use the website URL itself via HTML headline extraction
             val htmlTitle = responseBody?.let { extractHtmlTitle(it) }
             DiscoveredSource(
                 name = customName?.takeIf { it.isNotBlank() }
@@ -124,39 +123,72 @@ class NewsFeedService(
             parseHtmlHeadlines(raw, source)
         }
 
-        parsed.take(15).map { article ->
-            if (!article.isBurmeseNative && autoTranslate) {
-                val translation = translationRepository.translateArticleToBurmese(
-                    title = article.originalTitle,
-                    summary = article.originalSummary,
-                    body = article.originalContent,
-                    category = source.category
-                )
-                article.copy(
-                    translatedTitle = translation.titleMy,
-                    translatedSummary = translation.summaryMy,
-                    translatedContent = translation.bodyMy,
-                    isSampleTranslation = translation.isSamplePlaceholder,
-                    translationNotice = translation.notice
-                )
-            } else {
-                article
-            }
+        coroutineScope {
+            parsed.map { article ->
+                async {
+                    if (!article.isBurmeseNative && autoTranslate) {
+                        val translation = translationRepository.translateSummaryToBurmese(
+                            title = article.originalTitle,
+                            summary = article.originalSummary,
+                            category = source.category
+                        )
+                        article.copy(
+                            translatedTitle = translation.titleMy,
+                            translatedSummary = translation.summaryMy,
+                            translatedContent = if (article.originalContent == article.originalSummary) {
+                                translation.summaryMy
+                            } else {
+                                null
+                            },
+                            translationEngineLabel = translation.engineLabel
+                        )
+                    } else {
+                        article
+                    }
+                }
+            }.awaitAll()
         }
     }
 
+    /**
+     * Fetches the complete article body from the webpage without cropping paragraphs.
+     */
     suspend fun fetchFullArticleParagraphs(articleUrl: String): String? =
         withContext(Dispatchers.IO) {
             val html = fetchText(articleUrl) ?: return@withContext null
+            val cleanedHtml = html
+                .replace(Regex("<script[^>]*>.*?</script>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+                .replace(Regex("<style[^>]*>.*?</style>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+                .replace(Regex("<nav[^>]*>.*?</nav>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+                .replace(Regex("<footer[^>]*>.*?</footer>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+
+            val articleSectionMatcher = Pattern.compile(
+                "<(article|main)[^>]*>(.*?)</\\1>",
+                Pattern.CASE_INSENSITIVE or Pattern.DOTALL
+            ).matcher(cleanedHtml)
+
+            val targetHtml = if (articleSectionMatcher.find()) {
+                articleSectionMatcher.group(2).orEmpty()
+            } else {
+                cleanedHtml
+            }
+
             val paragraphPattern = Pattern.compile(
-                "<p(?:\\s[^>]*)?>(.*?)</p>",
+                "<(p|h2|h3|blockquote)(?:\\s[^>]*)?>(.*?)</\\1>",
                 Pattern.CASE_INSENSITIVE or Pattern.DOTALL
             )
-            val matcher = paragraphPattern.matcher(html)
+            val matcher = paragraphPattern.matcher(targetHtml)
             val paragraphs = mutableListOf<String>()
-            while (matcher.find() && paragraphs.size < 14) {
-                val text = stripHtml(matcher.group(1).orEmpty()).trim()
-                if (text.length > 45 && !text.contains("cookie", ignoreCase = true)) {
+            val seen = mutableSetOf<String>()
+
+            while (matcher.find()) {
+                val text = stripHtmlSingleLine(matcher.group(2).orEmpty()).trim()
+                if (text.length >= 25 &&
+                    !text.contains("cookie", ignoreCase = true) &&
+                    !text.contains("subscribe", ignoreCase = true) &&
+                    !text.contains("all rights reserved", ignoreCase = true) &&
+                    seen.add(text)
+                ) {
                     paragraphs.add(text)
                 }
             }
@@ -244,7 +276,7 @@ class NewsFeedService(
                                 if (imageUrl == null) {
                                     imageUrl = extractFirstImageSrc(rawDesc)
                                 }
-                                description = stripHtml(rawDesc)
+                                description = stripHtmlPreservingParagraphs(rawDesc)
                             }
 
                             insideItem && (tag == "content:encoded" || tag == "content") -> {
@@ -252,7 +284,7 @@ class NewsFeedService(
                                 if (imageUrl == null) {
                                     imageUrl = extractFirstImageSrc(rawContent)
                                 }
-                                contentEncoded = stripHtml(rawContent)
+                                contentEncoded = stripHtmlPreservingParagraphs(rawContent)
                             }
 
                             insideItem && (tag == "pubdate" || tag == "published" || tag == "updated" || tag == "dc:date") -> {
@@ -278,10 +310,15 @@ class NewsFeedService(
                         val tag = parser.name.lowercase(Locale.ROOT)
                         if ((tag == "item" && !isAtomEntry) || (tag == "entry" && isAtomEntry)) {
                             insideItem = false
-                            val cleanTitle = stripHtml(title).trim()
+                            val cleanTitle = stripHtmlSingleLine(title).trim()
                             if (cleanTitle.isNotBlank() && link.isNotBlank()) {
-                                val bodyText = contentEncoded.ifBlank { description }.ifBlank { cleanTitle }
-                                val summaryText = description.ifBlank { bodyText.take(240) }
+                                // Keep full uncropped content and summary
+                                val bodyText = when {
+                                    contentEncoded.length >= description.length && contentEncoded.isNotBlank() -> contentEncoded
+                                    description.isNotBlank() -> description
+                                    else -> cleanTitle
+                                }
+                                val summaryText = description.ifBlank { bodyText }
                                 val epoch = parseDateToMillis(pubDate)
                                 val isBurmese = translationRepository.containsBurmeseScript(cleanTitle) ||
                                     translationRepository.containsBurmeseScript(summaryText)
@@ -290,6 +327,7 @@ class NewsFeedService(
                                         id = "${source.id}_${link.hashCode()}",
                                         sourceId = source.id,
                                         sourceName = source.name,
+                                        sourceWebsiteUrl = source.websiteUrl,
                                         category = source.category,
                                         originalTitle = cleanTitle,
                                         originalSummary = summaryText,
@@ -325,10 +363,10 @@ class NewsFeedService(
         val baseUri = runCatching { URI(source.websiteUrl) }.getOrNull()
         val now = System.currentTimeMillis()
 
-        while (matcher.find() && articles.size < 12) {
+        while (matcher.find()) {
             val rawHref = matcher.group(1).orEmpty().trim()
-            val innerText = stripHtml(matcher.group(2).orEmpty()).trim()
-            if (innerText.length < 24 || innerText.length > 220) continue
+            val innerText = stripHtmlSingleLine(matcher.group(2).orEmpty()).trim()
+            if (innerText.length < 24) continue
             val resolvedUrl = resolveUrl(baseUri, rawHref) ?: continue
             if (!seenLinks.add(resolvedUrl)) continue
 
@@ -338,9 +376,10 @@ class NewsFeedService(
                     id = "${source.id}_${resolvedUrl.hashCode()}",
                     sourceId = source.id,
                     sourceName = source.name,
+                    sourceWebsiteUrl = source.websiteUrl,
                     category = source.category,
                     originalTitle = innerText,
-                    originalSummary = "Read full coverage directly from ${source.name}.",
+                    originalSummary = innerText,
                     originalContent = innerText,
                     isBurmeseNative = isBurmese,
                     articleUrl = resolvedUrl,
@@ -367,10 +406,22 @@ class NewsFeedService(
         }
     }
 
-    private fun stripHtml(raw: String): String {
+    private fun stripHtmlSingleLine(raw: String): String {
         if (raw.isBlank()) return ""
         val withoutTags = Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString()
         return withoutTags.replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun stripHtmlPreservingParagraphs(raw: String): String {
+        if (raw.isBlank()) return ""
+        val withMarkers = raw
+            .replace(Regex("</?(p|div|li|br|h[1-6]|blockquote)[^>]*>", RegexOption.IGNORE_CASE), "\n\n")
+        val decoded = Html.fromHtml(withMarkers, Html.FROM_HTML_MODE_LEGACY).toString()
+        return decoded
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n\n")
     }
 
     private fun extractFirstImageSrc(htmlSnippet: String): String? {
@@ -407,18 +458,17 @@ class NewsFeedService(
     private fun extractFeedTitle(xml: String): String? {
         val matcher = Pattern.compile("<title[^>]*>(.*?)</title>", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
             .matcher(xml.take(2500))
-        return if (matcher.find()) stripHtml(matcher.group(1).orEmpty()).take(48) else null
+        return if (matcher.find()) stripHtmlSingleLine(matcher.group(1).orEmpty()) else null
     }
 
     private fun extractHtmlTitle(html: String): String? {
         val matcher = Pattern.compile("<title[^>]*>(.*?)</title>", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
             .matcher(html.take(4000))
         return if (matcher.find()) {
-            stripHtml(matcher.group(1).orEmpty())
+            stripHtmlSingleLine(matcher.group(1).orEmpty())
                 .substringBefore(" - ")
                 .substringBefore(" | ")
                 .trim()
-                .take(48)
         } else null
     }
 
@@ -490,16 +540,16 @@ class NewsFeedService(
 
     private fun formatRelativeDate(epochMillis: Long, fallback: String): String {
         val diff = System.currentTimeMillis() - epochMillis
-        if (diff < 0) return "Just now"
+        if (diff < 0) return "ယခုလေးတင်"
         val minutes = diff / 60_000L
         val hours = minutes / 60L
         val days = hours / 24L
         return when {
-            minutes < 2 -> "Just now"
-            minutes < 60 -> "${minutes}m ago"
-            hours < 24 -> "${hours}h ago"
-            days < 7 -> "${days}d ago"
-            else -> fallback.take(16).ifBlank { "Recent" }
+            minutes < 2 -> "ယခုလေးတင်"
+            minutes < 60 -> "${minutes} မိနစ်အကြာ"
+            hours < 24 -> "${hours} နာရီအကြာ"
+            days < 7 -> "${days} ရက်အကြာ"
+            else -> fallback.ifBlank { "မကြာသေးမီ" }
         }
     }
 }
