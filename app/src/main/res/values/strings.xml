@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Burma News</string>
+    <string name="action_add_site">Add Site</string>
+    <string name="action_retry">Retry Feed Sync</string>
+    <string name="translate_toggle_label">Burmese Auto-Translate</string>
+    <string name="translate_sample_notice">Sample Burmese translation preview — enable Firebase AI Logic for live Gemini translation.</string>
+</resources>
