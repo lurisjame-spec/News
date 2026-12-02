@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -46,6 +47,7 @@ class SourcePreferencesRepository(private val context: Context) {
         val READING_PROGRESS_JSON = stringPreferencesKey("reading_progress_json")
         val UNREAD_ONLY_FILTER = booleanPreferencesKey("unread_only_filter")
         val DATA_SAVER_ENABLED = booleanPreferencesKey("data_saver_enabled")
+        val LAST_WEEKLY_CLEANUP_MILLIS = longPreferencesKey("last_weekly_cleanup_millis")
     }
 
     val sourcesFlow: Flow<List<NewsSource>> = context.newsDataStore.data.map { prefs ->
@@ -107,6 +109,10 @@ class SourcePreferencesRepository(private val context: Context) {
 
     val dataSaverEnabledFlow: Flow<Boolean> = context.newsDataStore.data.map { prefs ->
         prefs[Keys.DATA_SAVER_ENABLED] ?: false
+    }
+
+    val lastWeeklyCleanupMillisFlow: Flow<Long> = context.newsDataStore.data.map { prefs ->
+        prefs[Keys.LAST_WEEKLY_CLEANUP_MILLIS] ?: 0L
     }
 
     suspend fun saveSources(sources: List<NewsSource>) {
@@ -195,6 +201,12 @@ class SourcePreferencesRepository(private val context: Context) {
     suspend fun setDataSaverEnabled(enabled: Boolean) {
         context.newsDataStore.edit { prefs ->
             prefs[Keys.DATA_SAVER_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setLastWeeklyCleanupMillis(millis: Long) {
+        context.newsDataStore.edit { prefs ->
+            prefs[Keys.LAST_WEEKLY_CLEANUP_MILLIS] = millis
         }
     }
 }

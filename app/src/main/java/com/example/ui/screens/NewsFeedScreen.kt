@@ -23,14 +23,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.NavigateBefore
-import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Bookmarks
@@ -51,7 +49,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,7 +66,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,14 +85,12 @@ import com.example.model.NewsArticle
 import com.example.model.ReaderThemeMode
 import com.example.ui.FeedStatus
 import com.example.ui.NewsUiState
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewsFeedScreen(
     uiState: NewsUiState,
-    listState: LazyListState,
     showDrawerButton: Boolean,
     selectedArticleId: String?,
     onOpenDrawer: () -> Unit,
@@ -107,15 +101,13 @@ fun NewsFeedScreen(
     onToggleSavedOnly: () -> Unit,
     onToggleDataSaver: (Boolean) -> Unit,
     onMarkAllRead: () -> Unit,
-    onPreviousPage: () -> Unit,
-    onNextPage: () -> Unit,
     onToggleBookmark: (NewsArticle) -> Unit,
     onArticleClick: (NewsArticle) -> Unit,
     onDismissBanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
     val visibleArticles = remember(
         uiState.articles,
@@ -128,10 +120,6 @@ fun NewsFeedScreen(
         uiState.searchQuery
     ) {
         uiState.visibleArticles
-    }
-    val pagedArticles = remember(visibleArticles, uiState.safeCurrentPage, uiState.pageSize) {
-        val start = uiState.safeCurrentPage * uiState.pageSize
-        visibleArticles.drop(start).take(uiState.pageSize)
     }
 
     val activeSourceName = remember(uiState.sources, uiState.selectedSourceId) {
@@ -262,7 +250,6 @@ fun NewsFeedScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            // Compact Filter Strip (Data Saver chip auto-hides when closed)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -483,7 +470,7 @@ fun NewsFeedScreen(
                             .weight(1f)
                             .fillMaxWidth()
                     ) {
-                        if (pagedArticles.isEmpty()) {
+                        if (visibleArticles.isEmpty()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -540,7 +527,7 @@ fun NewsFeedScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 items(
-                                    items = pagedArticles,
+                                    items = visibleArticles,
                                     key = { it.id },
                                     contentType = { "article_header" }
                                 ) { article ->
@@ -556,89 +543,10 @@ fun NewsFeedScreen(
                                         modifier = Modifier.widthIn(max = 760.dp)
                                     )
                                 }
-
-                                item(key = "feed_pagination_footer", contentType = "pagination") {
-                                    FeedPaginationBar(
-                                        currentPage = uiState.safeCurrentPage,
-                                        totalPages = uiState.totalPages,
-                                        totalCount = visibleArticles.size,
-                                        onPreviousPage = {
-                                            onPreviousPage()
-                                            scope.launch { listState.scrollToItem(0) }
-                                        },
-                                        onNextPage = {
-                                            onNextPage()
-                                            scope.launch { listState.scrollToItem(0) }
-                                        },
-                                        modifier = Modifier
-                                            .widthIn(max = 760.dp)
-                                            .padding(top = 6.dp, bottom = 10.dp)
-                                    )
-                                }
                             }
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeedPaginationBar(
-    currentPage: Int,
-    totalPages: Int,
-    totalCount: Int,
-    onPreviousPage: () -> Unit,
-    onNextPage: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            FilledTonalIconButton(
-                onClick = onPreviousPage,
-                enabled = currentPage > 0,
-                modifier = Modifier.testTag("feed_previous_page_icon")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.NavigateBefore,
-                    contentDescription = "ယခင် စာမျက်နှာ"
-                )
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "စာမျက်နှာ ${currentPage + 1} / $totalPages",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "စုစုပေါင်း $totalCount ပုဒ် (တစ်မျက်နှာ ၁၀ ပုဒ်)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            FilledTonalIconButton(
-                onClick = onNextPage,
-                enabled = currentPage < totalPages - 1,
-                modifier = Modifier.testTag("feed_next_page_icon")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.NavigateNext,
-                    contentDescription = "နောက် စာမျက်နှာ"
-                )
             }
         }
     }
@@ -657,7 +565,6 @@ private fun ArticleHeaderCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    // Fast hardware-composited opacity instead of GPU-heavy RenderEffect blur for zero-delay scrolling
     val readAlphaModifier = if (isRead) {
         Modifier.graphicsLayer { alpha = 0.56f }
     } else {

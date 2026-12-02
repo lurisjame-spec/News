@@ -35,6 +35,13 @@ class NewsSyncWorker(
             val offlineCache = OfflineArticleCache(applicationContext)
             val notificationHelper = NewsNotificationHelper(applicationContext)
 
+            WeeklyCacheCleanup.runIfDue(
+                context = applicationContext,
+                prefs = prefs,
+                feedService = feedService,
+                offlineCache = offlineCache
+            )
+
             val activeSources = prefs.sourcesFlow.first().filter { it.isEnabled }
             if (activeSources.isEmpty()) return Result.success()
 

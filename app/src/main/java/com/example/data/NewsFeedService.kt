@@ -12,11 +12,13 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
+import okhttp3.CacheControl
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
+import java.io.IOException
 import java.io.StringReader
 import java.net.URI
 import java.text.SimpleDateFormat
@@ -41,28 +43,70 @@ data class DiscoveredSource(
 
 class NewsFeedService(context: Context) {
 
-    // Tuned for slow / unstable mobile internet connections
-    private val client = OkHttpClient.Builder()
-        .cache(Cache(File(context.cacheDir, "news_http_cache_v3"), 16L * 1024L * 1024L))
-        .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
-        .connectTimeout(18, TimeUnit.SECONDS)
-        .readTimeout(24, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
-
-    // Short-timeout client for parallel RSS candidate probing so discovery never stalls
-    private val probeClient = client.newBuilder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .build()
-
-    private val fullArticleCache = ConcurrentHashMap<String, String>()
+    private val appContext = context.applicationContext
+    private val clients = getOrCreateClients(appContext)
+    private val client: OkHttpClient get() = clients.mainClient
+    private val probeClient: OkHttpClient get() = clients.probeClient
+    private val noCacheClient: OkHttpClient get() = clients.noCacheClient
+    private val fullArticleCache: ConcurrentHashMap<String, String> get() = sharedFullArticleCache
     private val myanmarTimeZone: TimeZone = TimeZone.getTimeZone("Asia/Yangon")
 
     fun getCachedFullArticle(articleUrl: String): String? = fullArticleCache[articleUrl]
+
+    fun clearHttpAndMemoryCaches() {
+        fullArticleCache.clear()
+        runCatching { client.cache?.evictAll() }
+    }
+
+    private data class SharedClients(
+        val mainClient: OkHttpClient,
+        val probeClient: OkHttpClient,
+        val noCacheClient: OkHttpClient
+    )
+
+    companion object {
+        private val clientLock = Any()
+
+        @Volatile
+        private var sharedClients: SharedClients? = null
+        private val sharedFullArticleCache = ConcurrentHashMap<String, String>()
+
+        private fun getOrCreateClients(appContext: Context): SharedClients {
+            sharedClients?.let { return it }
+            return synchronized(clientLock) {
+                sharedClients?.let { return it }
+
+                // Clean up older cache directories once before opening the single-owner cache
+                runCatching { File(appContext.cacheDir, "news_http_cache_v2").deleteRecursively() }
+                runCatching { File(appContext.cacheDir, "news_http_cache_v3").deleteRecursively() }
+
+                val cacheDir = File(appContext.cacheDir, "news_http_cache_v4")
+                val mainClient = OkHttpClient.Builder()
+                    .cache(Cache(cacheDir, 16L * 1024L * 1024L))
+                    .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+                    .connectTimeout(18, TimeUnit.SECONDS)
+                    .readTimeout(24, TimeUnit.SECONDS)
+                    .writeTimeout(15, TimeUnit.SECONDS)
+                    .retryOnConnectionFailure(true)
+                    .followRedirects(true)
+                    .followSslRedirects(true)
+                    .build()
+
+                val probeClient = mainClient.newBuilder()
+                    .connectTimeout(6, TimeUnit.SECONDS)
+                    .readTimeout(8, TimeUnit.SECONDS)
+                    .build()
+
+                val noCacheClient = mainClient.newBuilder()
+                    .cache(null)
+                    .build()
+
+                SharedClients(mainClient, probeClient, noCacheClient).also {
+                    sharedClients = it
+                }
+            }
+        }
+    }
 
     suspend fun discoverWebsiteFeed(
         rawUrl: String,
@@ -525,24 +569,47 @@ class NewsFeedService(context: Context) {
 
     private fun fetchTextWithClient(httpClient: OkHttpClient, url: String): String? {
         return try {
-            val request = Request.Builder()
-                .url(url)
-                .header(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36"
-                )
-                .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html")
-                .build()
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    Log.w(TAG, "HTTP ${response.code} for $url")
-                    return null
-                }
-                response.body?.string()
+            executeTextRequest(httpClient, url, bypassCache = false)
+        } catch (e: IOException) {
+            // If DiskLruCache encounters a file/rename error, transparently retry without disk caching
+            if (httpClient.cache != null) {
+                Log.w(TAG, "Cache read/write issue for $url, retrying without disk cache", e)
+                runCatching {
+                    executeTextRequest(noCacheClient, url, bypassCache = true)
+                }.onFailure { retryErr ->
+                    Log.w(TAG, "Fallback fetch failed for $url", retryErr)
+                }.getOrNull()
+            } else {
+                Log.w(TAG, "Failed fetching $url", e)
+                null
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed fetching $url", e)
+            Log.w(TAG, "Failed fetching $url", e)
             null
+        }
+    }
+
+    private fun executeTextRequest(
+        httpClient: OkHttpClient,
+        url: String,
+        bypassCache: Boolean
+    ): String? {
+        val requestBuilder = Request.Builder()
+            .url(url)
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36"
+            )
+            .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html")
+        if (bypassCache) {
+            requestBuilder.cacheControl(CacheControl.FORCE_NETWORK)
+        }
+        httpClient.newCall(requestBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                Log.w(TAG, "HTTP ${response.code} for $url")
+                return null
+            }
+            return response.body?.string()
         }
     }
 

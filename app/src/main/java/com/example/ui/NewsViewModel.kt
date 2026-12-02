@@ -17,6 +17,7 @@ import com.example.data.NewsNotificationHelper
 import com.example.data.NewsSyncScheduler
 import com.example.data.OfflineArticleCache
 import com.example.data.SourcePreferencesRepository
+import com.example.data.WeeklyCacheCleanup
 import com.example.model.NewsArticle
 import com.example.model.NewsCategory
 import com.example.model.NewsSource
@@ -63,8 +64,6 @@ data class NewsUiState(
     val showUnreadOnly: Boolean = false,
     val dataSaverEnabled: Boolean = false,
     val searchQuery: String = "",
-    val currentPage: Int = 0,
-    val pageSize: Int = 10,
     val readerThemeMode: ReaderThemeMode = ReaderThemeMode.READ_MODE,
     val readerFontScale: Float = 1.0f,
     val isFullscreenReader: Boolean = false,
@@ -109,20 +108,6 @@ data class NewsUiState(
 
     val unreadCountInFeed: Int
         get() = articles.count { it.id !in readArticleIds }
-
-    val totalPages: Int
-        get() = ((visibleArticles.size + pageSize - 1) / pageSize).coerceAtLeast(1)
-
-    val safeCurrentPage: Int
-        get() = currentPage.coerceIn(0, totalPages - 1)
-
-    val pagedArticles: List<NewsArticle>
-        get() {
-            val all = visibleArticles
-            if (all.isEmpty()) return emptyList()
-            val start = safeCurrentPage * pageSize
-            return all.drop(start).take(pageSize)
-        }
 
     val activeReaderQueue: List<NewsArticle>
         get() {
@@ -178,6 +163,13 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             val initialDataSaver = prefsRepository.dataSaverEnabledFlow.first()
             knownArticleUrls = prefsRepository.knownArticleUrlsFlow.first()
 
+            val cleanedWeekly = WeeklyCacheCleanup.runIfDue(
+                context = application.applicationContext,
+                prefs = prefsRepository,
+                feedService = feedService,
+                offlineCache = offlineCache
+            )
+
             val enabledSourceIds = initialSources.filter { it.isEnabled }.map { it.id }.toSet()
             val cachedArticles = offlineCache.loadArticles()
                 .filter { it.sourceId in enabledSourceIds }
@@ -206,6 +198,11 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                         FeedStatus.Ready
                     } else {
                         FeedStatus.Loading
+                    },
+                    statusBanner = if (cleanedWeekly) {
+                        "အပတ်စဉ် ဖိုင်ဟောင်းနှင့် ပုံဟောင်းများ ရှင်းလင်းပြီးပါပြီ"
+                    } else {
+                        null
                     }
                 )
             }
@@ -325,8 +322,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedCategory = category,
                 selectedSourceId = null,
-                showSavedOnly = false,
-                currentPage = 0
+                showSavedOnly = false
             )
         }
     }
@@ -336,8 +332,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedSourceId = sourceId,
                 selectedCategory = if (sourceId != null) NewsCategory.ALL else it.selectedCategory,
-                showSavedOnly = false,
-                currentPage = 0
+                showSavedOnly = false
             )
         }
     }
@@ -346,8 +341,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 showSavedOnly = enabled,
-                selectedSourceId = if (enabled) null else it.selectedSourceId,
-                currentPage = 0
+                selectedSourceId = if (enabled) null else it.selectedSourceId
             )
         }
     }
@@ -356,7 +350,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         val next = !_uiState.value.showUnreadOnly
         viewModelScope.launch {
             prefsRepository.setUnreadOnlyFilter(next)
-            _uiState.update { it.copy(showUnreadOnly = next, currentPage = 0) }
+            _uiState.update { it.copy(showUnreadOnly = next) }
         }
     }
 
@@ -382,21 +376,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSearchQuery(query: String) {
-        _uiState.update { it.copy(searchQuery = query, currentPage = 0) }
-    }
-
-    fun goToNextPage() {
-        _uiState.update { state ->
-            val next = (state.safeCurrentPage + 1).coerceAtMost(state.totalPages - 1)
-            state.copy(currentPage = next)
-        }
-    }
-
-    fun goToPreviousPage() {
-        _uiState.update { state ->
-            val prev = (state.safeCurrentPage - 1).coerceAtLeast(0)
-            state.copy(currentPage = prev)
-        }
+        _uiState.update { it.copy(searchQuery = query) }
     }
 
     fun setReaderTheme(mode: ReaderThemeMode) {
