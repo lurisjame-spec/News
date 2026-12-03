@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
@@ -9,7 +10,10 @@ import com.example.data.NewsSyncScheduler
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-class BurmaNewsApplication : Application(), ImageLoaderFactory {
+class BurmaNewsApplication : Application(), ImageLoaderFactory, Configuration.Provider {
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
 
     override fun onCreate() {
         super.onCreate()

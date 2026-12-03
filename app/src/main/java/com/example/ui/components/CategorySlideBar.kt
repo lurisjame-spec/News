@@ -9,22 +9,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
@@ -33,6 +40,8 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.DefaultNewsSources
 import com.example.model.NewsCategory
@@ -77,7 +87,9 @@ fun CategorySlideBarContent(
     onRemoveSource: (String) -> Unit,
     onRestoreDefaults: () -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
+    onOpenNotificationPrefs: () -> Unit,
     onToggleDataSaver: (Boolean) -> Unit,
+    onOpenCacheManager: () -> Unit,
     onOpenAddWebsite: () -> Unit,
     onOpenCreditsPolicy: () -> Unit,
     onSignOut: () -> Unit,
@@ -87,7 +99,9 @@ fun CategorySlideBarContent(
     ModalDrawerSheet(
         modifier = modifier
             .fillMaxHeight()
-            .width(248.dp),
+            .fillMaxWidth(0.84f)
+            .widthIn(min = 272.dp, max = 320.dp)
+            .testTag("category_slide_bar"),
         drawerContainerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
@@ -95,7 +109,7 @@ fun CategorySlideBarContent(
                 .fillMaxHeight()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             // Compact Brand Header
             Row(
@@ -118,17 +132,20 @@ fun CategorySlideBarContent(
                             .size(34.dp)
                             .clip(RoundedCornerShape(8.dp))
                     )
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Burma News",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "မြန်မာသတင်းစုံ • v${com.example.BuildConfig.VERSION_NAME}",
+                            text = "မြန်မာသတင်းစုံ • v${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -139,14 +156,13 @@ fun CategorySlideBarContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "မီနူးပိတ်ရန်",
-                            modifier = Modifier.size(20.dp)
+                            contentDescription = "မီနူးပိတ်ရန်"
                         )
                     }
                 }
             }
 
-            // Compact Reader Profile Card
+            // Reader Profile Card
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -172,7 +188,7 @@ fun CategorySlideBarContent(
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = profile.displayName.ifBlank { "စာဖတ်သူ" },
                                 style = MaterialTheme.typography.labelLarge,
@@ -204,7 +220,7 @@ fun CategorySlideBarContent(
                 }
             }
 
-            // Phone Notification & Data Saver Toggles
+            // Notifications & Data Saver Controls
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -216,13 +232,13 @@ fun CategorySlideBarContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 1.dp),
+                            .padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
@@ -238,6 +254,16 @@ fun CategorySlideBarContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        IconButton(
+                            onClick = onOpenNotificationPrefs,
+                            modifier = Modifier.testTag("drawer_notification_prefs_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "အသိပေးချက် ရွေးချယ်ရန်",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                         Switch(
                             checked = notificationsEnabled,
                             onCheckedChange = onToggleNotifications,
@@ -248,13 +274,13 @@ fun CategorySlideBarContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 1.dp),
+                            .padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
@@ -295,10 +321,7 @@ fun CategorySlideBarContent(
                 }
 
                 val visibleCategories = NewsCategory.entries.filter { category ->
-                    category == NewsCategory.ALL ||
-                        category == NewsCategory.BURMA ||
-                        (articleCounts[category] ?: 0) > 0 ||
-                        sources.any { it.category == category }
+                    category != NewsCategory.SPORTS || (articleCounts[category] ?: 0) > 0
                 }
                 items(visibleCategories) { category ->
                     val isSelected = !showSavedOnly && selectedCategory == category && selectedSourceId == null
@@ -328,7 +351,7 @@ fun CategorySlideBarContent(
                             )
                         },
                         modifier = Modifier
-                            .height(44.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("drawer_category_${category.name.lowercase()}")
                     )
                 }
@@ -359,8 +382,33 @@ fun CategorySlideBarContent(
                             )
                         },
                         modifier = Modifier
-                            .height(44.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("drawer_saved_articles_button")
+                    )
+                }
+
+                item {
+                    NavigationDrawerItem(
+                        selected = false,
+                        onClick = onOpenCacheManager,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Storage,
+                                contentDescription = "အော့ဖ်လိုင်းနှင့် Cache စီမံရန်",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "အော့ဖ်လိုင်း / Cache စီမံရန်",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("drawer_cache_manager_button")
                     )
                 }
 
@@ -386,9 +434,9 @@ fun CategorySlideBarContent(
                             Icon(
                                 imageVector = Icons.Default.Add,
                                 contentDescription = "ဝက်ဘ်ဆိုဒ်အသစ်ထည့်ရန်",
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(2.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "ထည့်",
                                 style = MaterialTheme.typography.labelMedium
@@ -407,7 +455,7 @@ fun CategorySlideBarContent(
                         icon = {
                             IconButton(
                                 onClick = { onToggleSourceEnabled(source.id) },
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.testTag("toggle_source_${source.id}")
                             ) {
                                 Icon(
                                     imageVector = if (source.isEnabled) {
@@ -421,7 +469,7 @@ fun CategorySlideBarContent(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         },
@@ -441,19 +489,17 @@ fun CategorySlideBarContent(
                         badge = {
                             IconButton(
                                 onClick = { onRemoveSource(source.id) },
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .testTag("remove_source_${source.id}")
+                                modifier = Modifier.testTag("remove_source_${source.id}")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DeleteOutline,
                                     contentDescription = "${source.name} ဖျက်ရန်",
                                     tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         },
-                        modifier = Modifier.height(44.dp)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                 }
 
@@ -468,7 +514,7 @@ fun CategorySlideBarContent(
                             Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = null,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
@@ -496,17 +542,21 @@ fun CategorySlideBarContent(
                     Column {
                         Text(
                             text = "မူဝါဒနှင့် ခရက်ဒစ်များ",
-                            style = MaterialTheme.typography.labelMedium
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Developer: YoDa (603)",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
                 modifier = Modifier
-                    .height(48.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("drawer_credits_policy_button")
             )
         }
@@ -517,7 +567,11 @@ fun categoryIcon(category: NewsCategory): ImageVector {
     return when (category) {
         NewsCategory.ALL -> Icons.Default.Newspaper
         NewsCategory.BURMA -> Icons.Default.Public
-        NewsCategory.WORLD -> Icons.Default.Public
+        NewsCategory.POLITICS -> Icons.Default.Gavel
+        NewsCategory.ECONOMY -> Icons.Default.AccountBalance
+        NewsCategory.BUSINESS -> Icons.Default.BusinessCenter
+        NewsCategory.TECHNOLOGY -> Icons.Default.Computer
+        NewsCategory.WORLD -> Icons.Default.Language
         NewsCategory.SPORTS -> Icons.Default.SportsSoccer
     }
 }

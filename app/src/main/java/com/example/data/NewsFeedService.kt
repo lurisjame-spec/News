@@ -424,13 +424,21 @@ class NewsFeedService(context: Context) {
                     nowMillis - (candidates.size * 15L * 60_000L)
                 }
 
+                val resolvedCategory = NewsClusterEngine.classifyCategory(
+                    title = title,
+                    summary = summarySnippet,
+                    articleUrl = resolvedUrl,
+                    rawFeedCategories = emptyList(),
+                    fallbackCategory = source.category
+                )
+
                 candidates.add(
                     NewsArticle(
                         id = "${source.id}_${resolvedUrl.hashCode()}",
                         sourceId = source.id,
                         sourceName = source.name,
                         sourceWebsiteUrl = source.websiteUrl,
-                        category = source.category,
+                        category = resolvedCategory,
                         title = title,
                         summary = summarySnippet,
                         content = summarySnippet,
@@ -632,6 +640,7 @@ class NewsFeedService(context: Context) {
             var pubDate = ""
             var author = ""
             var imageUrl: String? = null
+            val rawCategories = mutableListOf<String>()
 
             while (eventType != XmlPullParser.END_DOCUMENT) {
                 when (eventType) {
@@ -654,10 +663,21 @@ class NewsFeedService(context: Context) {
                                 pubDate = ""
                                 author = ""
                                 imageUrl = null
+                                rawCategories.clear()
                             }
 
                             insideItem && tag == "title" -> {
                                 title = readSafeText(parser)
+                            }
+
+                            insideItem && (tag == "category" || tag == "dc:subject") -> {
+                                val termAttr = parser.getAttributeValue(null, "term")
+                                val labelAttr = parser.getAttributeValue(null, "label")
+                                val textCat = readSafeText(parser)
+                                listOfNotNull(termAttr, labelAttr, textCat)
+                                    .map { it.trim() }
+                                    .filter { it.isNotBlank() }
+                                    .forEach { rawCategories.add(it) }
                             }
 
                             insideItem && tag == "link" -> {
@@ -730,6 +750,13 @@ class NewsFeedService(context: Context) {
                                 } else {
                                     0L
                                 }
+                                val resolvedCategory = NewsClusterEngine.classifyCategory(
+                                    title = cleanTitle,
+                                    summary = summaryText,
+                                    articleUrl = cleanLink,
+                                    rawFeedCategories = rawCategories,
+                                    fallbackCategory = source.category
+                                )
 
                                 articles.add(
                                     NewsArticle(
@@ -737,7 +764,7 @@ class NewsFeedService(context: Context) {
                                         sourceId = source.id,
                                         sourceName = source.name,
                                         sourceWebsiteUrl = source.websiteUrl,
-                                        category = source.category,
+                                        category = resolvedCategory,
                                         title = cleanTitle,
                                         summary = summaryText,
                                         content = bodyText,

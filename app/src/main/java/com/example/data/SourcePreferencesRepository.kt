@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.NewsCategory
 import com.example.model.NewsSource
 import com.example.model.ReaderProfile
 import com.example.model.ReaderThemeMode
@@ -42,7 +43,11 @@ class SourcePreferencesRepository(private val context: Context) {
         val READER_FONT_SCALE = floatPreferencesKey("reader_font_scale")
         val READ_ARTICLE_IDS = stringSetPreferencesKey("read_article_ids")
         val KNOWN_ARTICLE_URLS = stringSetPreferencesKey("known_article_urls")
+        val NOTIFIED_CLUSTER_KEYS = stringSetPreferencesKey("notified_cluster_keys")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val NOTIFICATION_BREAKING_ONLY = booleanPreferencesKey("notification_breaking_only")
+        val NOTIFICATION_SOURCE_IDS = stringSetPreferencesKey("notification_source_ids")
+        val NOTIFICATION_CATEGORIES = stringSetPreferencesKey("notification_categories")
         val BOOKMARKED_ARTICLE_IDS = stringSetPreferencesKey("bookmarked_article_ids")
         val READING_PROGRESS_JSON = stringPreferencesKey("reading_progress_json")
         val UNREAD_ONLY_FILTER = booleanPreferencesKey("unread_only_filter")
@@ -87,8 +92,26 @@ class SourcePreferencesRepository(private val context: Context) {
         prefs[Keys.KNOWN_ARTICLE_URLS] ?: emptySet()
     }
 
+    val notifiedClusterKeysFlow: Flow<Set<String>> = context.newsDataStore.data.map { prefs ->
+        prefs[Keys.NOTIFIED_CLUSTER_KEYS] ?: emptySet()
+    }
+
     val notificationsEnabledFlow: Flow<Boolean> = context.newsDataStore.data.map { prefs ->
         prefs[Keys.NOTIFICATIONS_ENABLED] ?: true
+    }
+
+    val notificationBreakingOnlyFlow: Flow<Boolean> = context.newsDataStore.data.map { prefs ->
+        prefs[Keys.NOTIFICATION_BREAKING_ONLY] ?: false
+    }
+
+    val notificationSourceIdsFlow: Flow<Set<String>> = context.newsDataStore.data.map { prefs ->
+        prefs[Keys.NOTIFICATION_SOURCE_IDS] ?: emptySet()
+    }
+
+    val notificationCategoriesFlow: Flow<Set<NewsCategory>> = context.newsDataStore.data.map { prefs ->
+        (prefs[Keys.NOTIFICATION_CATEGORIES] ?: emptySet())
+            .mapNotNull { name -> NewsCategory.entries.find { it.name == name } }
+            .toSet()
     }
 
     val bookmarkedArticleIdsFlow: Flow<Set<String>> = context.newsDataStore.data.map { prefs ->
@@ -167,7 +190,7 @@ class SourcePreferencesRepository(private val context: Context) {
     suspend fun markArticleRead(articleId: String) {
         context.newsDataStore.edit { prefs ->
             val current = prefs[Keys.READ_ARTICLE_IDS] ?: emptySet()
-            prefs[Keys.READ_ARTICLE_IDS] = (current + articleId).toList().takeLast(1000).toSet()
+            prefs[Keys.READ_ARTICLE_IDS] = (current + articleId).toList().takeLast(1200).toSet()
         }
     }
 
@@ -175,19 +198,43 @@ class SourcePreferencesRepository(private val context: Context) {
         if (articleIds.isEmpty()) return
         context.newsDataStore.edit { prefs ->
             val current = prefs[Keys.READ_ARTICLE_IDS] ?: emptySet()
-            prefs[Keys.READ_ARTICLE_IDS] = (current + articleIds).toList().takeLast(1000).toSet()
+            prefs[Keys.READ_ARTICLE_IDS] = (current + articleIds).toList().takeLast(1200).toSet()
         }
     }
 
     suspend fun saveKnownArticleUrls(urls: Set<String>) {
         context.newsDataStore.edit { prefs ->
-            prefs[Keys.KNOWN_ARTICLE_URLS] = urls.toList().takeLast(450).toSet()
+            prefs[Keys.KNOWN_ARTICLE_URLS] = urls.toList().takeLast(1500).toSet()
+        }
+    }
+
+    suspend fun saveNotifiedClusterKeys(keys: Set<String>) {
+        context.newsDataStore.edit { prefs ->
+            prefs[Keys.NOTIFIED_CLUSTER_KEYS] = keys.toList().takeLast(600).toSet()
         }
     }
 
     suspend fun setNotificationsEnabled(enabled: Boolean) {
         context.newsDataStore.edit { prefs ->
             prefs[Keys.NOTIFICATIONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setNotificationBreakingOnly(breakingOnly: Boolean) {
+        context.newsDataStore.edit { prefs ->
+            prefs[Keys.NOTIFICATION_BREAKING_ONLY] = breakingOnly
+        }
+    }
+
+    suspend fun setNotificationSourceIds(sourceIds: Set<String>) {
+        context.newsDataStore.edit { prefs ->
+            prefs[Keys.NOTIFICATION_SOURCE_IDS] = sourceIds
+        }
+    }
+
+    suspend fun setNotificationCategories(categories: Set<NewsCategory>) {
+        context.newsDataStore.edit { prefs ->
+            prefs[Keys.NOTIFICATION_CATEGORIES] = categories.map { it.name }.toSet()
         }
     }
 

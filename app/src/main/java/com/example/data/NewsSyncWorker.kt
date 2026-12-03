@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters
 import coil.imageLoader
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.example.model.NewsArticle
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -53,7 +54,7 @@ class NewsSyncWorker(
             val fetchedRecent = coroutineScope {
                 activeSources.map { source ->
                     async {
-                        withTimeoutOrNull(12_000L) {
+                        withTimeoutOrNull(14_000L) {
                             runCatching { feedService.fetchArticles(source) }
                                 .onFailure { Log.w(TAG, "Background fetch failed for ${source.name}", it) }
                                 .getOrDefault(emptyList())
@@ -124,19 +125,48 @@ class NewsSyncWorker(
             offlineCache.saveArticles(finalArticles)
 
             val knownUrls = prefs.knownArticleUrlsFlow.first()
+            val notifiedClusters = prefs.notifiedClusterKeysFlow.first()
             val notificationsEnabled = prefs.notificationsEnabledFlow.first()
+            val breakingOnly = prefs.notificationBreakingOnlyFlow.first()
+            val preferredSources = prefs.notificationSourceIdsFlow.first()
+            val preferredCategories = prefs.notificationCategoriesFlow.first()
+
+            val clusters = NewsClusterEngine.clusterAndDeduplicate(finalArticles)
+
             if (knownUrls.isEmpty()) {
-                prefs.saveKnownArticleUrls(finalArticles.map { it.articleUrl }.take(600).toSet())
+                prefs.saveKnownArticleUrls(finalArticles.map { it.articleUrl }.take(1500).toSet())
+                prefs.saveNotifiedClusterKeys(clusters.map { it.clusterId }.take(600).toSet())
             } else {
                 val newlyAdded = finalArticles.filter { it.articleUrl !in knownUrls }
                 if (newlyAdded.isNotEmpty()) {
                     val updatedKnown = (finalArticles.map { it.articleUrl } + knownUrls)
                         .distinct()
-                        .take(600)
+                        .take(1500)
                         .toSet()
                     prefs.saveKnownArticleUrls(updatedKnown)
+
                     if (notificationsEnabled) {
-                        notificationHelper.notifyNewArticles(newlyAdded)
+                        val candidateClusters = clusters.filter { cluster ->
+                            cluster.clusterId !in notifiedClusters &&
+                                cluster.relatedReports.any { it.articleUrl in newlyAdded.map { a -> a.articleUrl }.toSet() } &&
+                                (preferredSources.isEmpty() || cluster.relatedReports.any { it.sourceId in preferredSources }) &&
+                                (preferredCategories.isEmpty() || cluster.relatedReports.any { it.category in preferredCategories }) &&
+                                (!breakingOnly || NewsClusterEngine.isImportantBreakingStory(cluster))
+                        }
+
+                        if (candidateClusters.isNotEmpty()) {
+                            val articlesToNotify: List<NewsArticle> = candidateClusters.map { it.primaryArticle }
+                            val hasBreaking = candidateClusters.any { NewsClusterEngine.isImportantBreakingStory(it) }
+                            notificationHelper.notifyNewArticles(
+                                newArticles = articlesToNotify,
+                                isBreakingHighlight = hasBreaking
+                            )
+                            val updatedNotifiedKeys = (candidateClusters.map { it.clusterId } + notifiedClusters)
+                                .distinct()
+                                .take(600)
+                                .toSet()
+                            prefs.saveNotifiedClusterKeys(updatedNotifiedKeys)
+                        }
                     }
                 }
             }
@@ -161,10 +191,12 @@ object NewsSyncScheduler {
             .setConstraints(constraints)
             .build()
 
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            UNIQUE_SYNC_WORK,
-            ExistingPeriodicWorkPolicy.KEEP,
-            request
-        )
+        runCatching {
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                UNIQUE_SYNC_WORK,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+        }
     }
 }

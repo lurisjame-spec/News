@@ -3,7 +3,9 @@ package com.example.ui
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
@@ -12,18 +14,24 @@ import coil.imageLoader
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.data.DefaultNewsSources
+import com.example.data.NewsClusterEngine
 import com.example.data.NewsFeedService
 import com.example.data.NewsNotificationHelper
 import com.example.data.NewsSyncScheduler
 import com.example.data.OfflineArticleCache
 import com.example.data.SourcePreferencesRepository
 import com.example.data.WeeklyCacheCleanup
+import com.example.model.ArticleCluster
+import com.example.model.DateFilterOption
 import com.example.model.NewsArticle
 import com.example.model.NewsCategory
 import com.example.model.NewsSource
 import com.example.model.ReaderProfile
 import com.example.model.ReaderThemeMode
+import com.example.model.SearchSortOption
+import com.example.model.StorageStats
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -38,6 +46,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -61,6 +70,8 @@ data class NewsUiState(
     val profileInitialized: Boolean = false,
     val selectedCategory: NewsCategory = NewsCategory.ALL,
     val selectedSourceId: String? = null,
+    val dateFilter: DateFilterOption = DateFilterOption.ALL_7_DAYS,
+    val sortOption: SearchSortOption = SearchSortOption.NEWEST,
     val showSavedOnly: Boolean = false,
     val showUnreadOnly: Boolean = false,
     val showSuggestedOnly: Boolean = false,
@@ -70,87 +81,49 @@ data class NewsUiState(
     val readerFontScale: Float = 1.0f,
     val isFullscreenReader: Boolean = false,
     val notificationsEnabled: Boolean = true,
+    val notificationBreakingOnly: Boolean = false,
+    val notificationSourceIds: Set<String> = emptySet(),
+    val notificationCategories: Set<NewsCategory> = emptySet(),
     val isOfflineMode: Boolean = false,
     val sources: List<NewsSource> = emptyList(),
     val articles: List<NewsArticle> = emptyList(),
     val savedArticles: List<NewsArticle> = emptyList(),
+    val allClusters: List<ArticleCluster> = emptyList(),
+    val visibleClusters: List<ArticleCluster> = emptyList(),
+    val categoryCounts: Map<NewsCategory, Int> = emptyMap(),
+    val suggestedSearchTopics: List<String> = emptyList(),
+    val unreadCountInFeed: Int = 0,
     val readArticleIds: Set<String> = emptySet(),
     val bookmarkedArticleIds: Set<String> = emptySet(),
     val readingProgressMap: Map<String, Float> = emptyMap(),
     val readerQueueIds: List<String> = emptyList(),
     val selectedArticle: NewsArticle? = null,
+    val comparisonCluster: ArticleCluster? = null,
     val isLoadingFullArticle: Boolean = false,
     val feedStatus: FeedStatus = FeedStatus.Loading,
     val isRefreshing: Boolean = false,
+    val isSyncingOffline: Boolean = false,
     val lastUpdatedLabel: String = "",
     val isAddingSource: Boolean = false,
     val addSourceError: String? = null,
     val showAddSourceDialog: Boolean = false,
     val showCreditsPolicyDialog: Boolean = false,
+    val showNotificationPrefsDialog: Boolean = false,
+    val showCacheManagerDialog: Boolean = false,
+    val storageStats: StorageStats = StorageStats(),
     val statusBanner: String? = null
 ) {
     val visibleArticles: List<NewsArticle>
-        get() {
-            val query = searchQuery.trim()
-            val baseList = if (showSavedOnly) savedArticles else articles
-            val filtered = baseList.filter { article ->
-                val categoryMatches = showSavedOnly ||
-                    selectedCategory == NewsCategory.ALL ||
-                    article.category == selectedCategory
-                val sourceMatches = showSavedOnly ||
-                    selectedSourceId == null ||
-                    article.sourceId == selectedSourceId
-                val unreadMatches = !showUnreadOnly || article.id !in readArticleIds
-                val queryMatches = query.isEmpty() ||
-                    article.title.contains(query, ignoreCase = true) ||
-                    article.sourceName.contains(query, ignoreCase = true)
-                categoryMatches && sourceMatches && unreadMatches && queryMatches
-            }
-            return if (showSuggestedOnly && !showSavedOnly) {
-                rankSuggestedFeed(filtered)
-            } else {
-                filtered
-            }
-        }
-
-    val suggestedSearchTopics: List<String>
-        get() {
-            if (articles.isEmpty()) return emptyList()
-            val sourceChips = articles
-                .groupingBy { it.sourceName }
-                .eachCount()
-                .entries
-                .sortedByDescending { it.value }
-                .map { it.key }
-                .take(4)
-
-            val stopWords = setOf(
-                "မြန်မာ", "သတင်း", "အတွက်", "နှင့်", "တွင်", "များ", "ဖြစ်", "သည်",
-                "the", "and", "for", "with", "from", "that", "this", "news", "myanmar"
-            )
-            val keywordChips = articles
-                .take(40)
-                .flatMap { extractTopicTokens(it.title) }
-                .filter { it.lowercase() !in stopWords && it.length >= 4 }
-                .groupingBy { it }
-                .eachCount()
-                .entries
-                .filter { it.value >= 2 }
-                .sortedByDescending { it.value }
-                .map { it.key }
-                .take(5)
-
-            return (keywordChips + sourceChips).distinct().take(7)
-        }
+        get() = visibleClusters.map { it.primaryArticle }
 
     fun suggestedArticlesFor(current: NewsArticle, limit: Int = 4): List<NewsArticle> {
-        val currentTokens = extractTopicTokens(current.title)
+        val currentTokens = NewsClusterEngine.extractTopicTokens(current.title)
         val now = System.currentTimeMillis()
         return articles
             .asSequence()
             .filter { it.id != current.id }
             .map { candidate ->
-                val candidateTokens = extractTopicTokens(candidate.title)
+                val candidateTokens = NewsClusterEngine.extractTopicTokens(candidate.title)
                 val overlap = currentTokens.count { it in candidateTokens }
                 val unreadScore = if (candidate.id !in readArticleIds) 4 else 0
                 val sameCategoryScore = if (candidate.category == current.category) 2 else 0
@@ -173,58 +146,12 @@ data class NewsUiState(
             .toList()
     }
 
-    private fun rankSuggestedFeed(candidates: List<NewsArticle>): List<NewsArticle> {
-        if (candidates.isEmpty()) return candidates
-        val now = System.currentTimeMillis()
-        val preferredSourceIds = (articles.filter { it.id in readArticleIds } + savedArticles)
-            .groupingBy { it.sourceId }
-            .eachCount()
-        val preferredTokens = (articles.filter { it.id in readArticleIds }.take(15) + savedArticles.take(15))
-            .flatMap { extractTopicTokens(it.title) }
-            .toSet()
-
-        val scored = candidates.map { article ->
-            val unreadScore = if (article.id !in readArticleIds) 6 else 0
-            val sourceAffinity = (preferredSourceIds[article.sourceId] ?: 0).coerceAtMost(4)
-            val topicOverlap = extractTopicTokens(article.title).count { it in preferredTokens }.coerceAtMost(3) * 3
-            val ageHours = ((now - article.publishedEpochMillis).coerceAtLeast(0L)) / 3_600_000L
-            val freshnessScore = when {
-                ageHours <= 6L -> 5
-                ageHours <= 24L -> 3
-                ageHours <= 48L -> 1
-                else -> 0
-            }
-            val score = unreadScore + sourceAffinity + topicOverlap + freshnessScore
-            article to score
-        }.sortedWith(
-            compareByDescending<Pair<NewsArticle, Int>> { it.second }
-                .thenByDescending { it.first.publishedEpochMillis }
-        )
-
-        // Interleave slightly across sources so top suggestions aren't dominated by a single website
-        val remaining = scored.map { it.first }.toMutableList()
-        val result = mutableListOf<NewsArticle>()
-        var lastSourceId: String? = null
-        while (remaining.isNotEmpty()) {
-            val pickIndex = remaining.indexOfFirst { it.sourceId != lastSourceId }.takeIf { it >= 0 } ?: 0
-            val chosen = remaining.removeAt(pickIndex)
-            result.add(chosen)
-            lastSourceId = chosen.sourceId
+    fun clusterForArticle(article: NewsArticle): ArticleCluster? {
+        return allClusters.find { cluster ->
+            cluster.primaryArticle.id == article.id ||
+                cluster.relatedReports.any { it.id == article.id }
         }
-        return result
     }
-
-    private fun extractTopicTokens(text: String): Set<String> {
-        return text
-            .split(Regex("[\\s\\p{Punct}၊။“”‘’•—–()\\[\\]]+"))
-            .asSequence()
-            .map { it.trim() }
-            .filter { it.length >= 3 }
-            .toSet()
-    }
-
-    val unreadCountInFeed: Int
-        get() = articles.count { it.id !in readArticleIds }
 
     val activeReaderQueue: List<NewsArticle>
         get() {
@@ -262,10 +189,18 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
     private var offlineSyncJob: Job? = null
     private var autoUpdateJob: Job? = null
     private var bannerAutoCloseJob: Job? = null
+    private var recomputeJob: Job? = null
+    private var refreshJob: Job? = null
     private var knownArticleUrls: Set<String> = emptySet()
+    private var notifiedClusterKeys: Set<String> = emptySet()
+    private var isAppInForeground: Boolean = true
+    private var lastFetchCompletedMillis: Long = 0L
+    private var lastScheduledBanner: String? = null
+    private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
 
     init {
         NewsSyncScheduler.schedulePeriodicSync(application.applicationContext)
+        registerConnectivityMonitor()
 
         viewModelScope.launch {
             prefsRepository.ensureBurmeseOnlyDefaultsMigrated()
@@ -275,11 +210,15 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             val initialFontScale = prefsRepository.readerFontScaleFlow.first()
             val initialReadIds = prefsRepository.readArticleIdsFlow.first()
             val initialNotifications = prefsRepository.notificationsEnabledFlow.first()
+            val initialBreakingOnly = prefsRepository.notificationBreakingOnlyFlow.first()
+            val initialNotifSources = prefsRepository.notificationSourceIdsFlow.first()
+            val initialNotifCategories = prefsRepository.notificationCategoriesFlow.first()
             val initialBookmarks = prefsRepository.bookmarkedArticleIdsFlow.first()
             val initialProgress = prefsRepository.readingProgressFlow.first()
             val initialUnreadOnly = prefsRepository.unreadOnlyFilterFlow.first()
             val initialDataSaver = prefsRepository.dataSaverEnabledFlow.first()
             knownArticleUrls = prefsRepository.knownArticleUrlsFlow.first()
+            notifiedClusterKeys = prefsRepository.notifiedClusterKeysFlow.first()
 
             val cleanedWeekly = WeeklyCacheCleanup.runIfDue(
                 context = application.applicationContext,
@@ -293,8 +232,32 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 .filter { it.sourceId in enabledSourceIds }
             val savedArticles = offlineCache.loadSavedArticles()
             val syncedBookmarkIds = (initialBookmarks + savedArticles.map { it.id }).toSet()
-
             val onlineNow = isDeviceOnline()
+
+            val initialClusters = withContext(Dispatchers.Default) {
+                NewsClusterEngine.clusterAndDeduplicate(cachedArticles)
+            }
+            val initialVisible = withContext(Dispatchers.Default) {
+                computeVisibleClusters(
+                    allFeedClusters = initialClusters,
+                    savedArticles = savedArticles,
+                    readIds = initialReadIds,
+                    selectedCategory = NewsCategory.ALL,
+                    selectedSourceId = null,
+                    dateFilter = DateFilterOption.ALL_7_DAYS,
+                    sortOption = SearchSortOption.NEWEST,
+                    showSavedOnly = false,
+                    showUnreadOnly = initialUnreadOnly,
+                    showSuggestedOnly = false,
+                    searchQuery = ""
+                )
+            }
+            val initialCounts = withContext(Dispatchers.Default) {
+                computeCategoryCounts(cachedArticles)
+            }
+            val initialTopics = withContext(Dispatchers.Default) {
+                computeSearchTopics(cachedArticles)
+            }
 
             _uiState.update {
                 it.copy(
@@ -305,6 +268,9 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     readerFontScale = initialFontScale,
                     readArticleIds = initialReadIds,
                     notificationsEnabled = initialNotifications,
+                    notificationBreakingOnly = initialBreakingOnly,
+                    notificationSourceIds = initialNotifSources,
+                    notificationCategories = initialNotifCategories,
                     bookmarkedArticleIds = syncedBookmarkIds,
                     savedArticles = savedArticles,
                     readingProgressMap = initialProgress,
@@ -312,6 +278,11 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     dataSaverEnabled = initialDataSaver,
                     isOfflineMode = !onlineNow,
                     articles = cachedArticles,
+                    allClusters = initialClusters,
+                    visibleClusters = initialVisible,
+                    categoryCounts = initialCounts,
+                    suggestedSearchTopics = initialTopics,
+                    unreadCountInFeed = cachedArticles.count { a -> a.id !in initialReadIds },
                     feedStatus = if (cachedArticles.isNotEmpty() || savedArticles.isNotEmpty()) {
                         FeedStatus.Ready
                     } else {
@@ -326,7 +297,9 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             refreshFeeds(showFullLoader = cachedArticles.isEmpty())
-            startAutoUpdateLoop()
+            if (isAppInForeground) {
+                startAutoUpdateLoop()
+            }
 
             launch {
                 prefsRepository.sourcesFlow.collect { latestSources ->
@@ -344,11 +317,6 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             launch {
-                prefsRepository.readArticleIdsFlow.collect { readIds ->
-                    _uiState.update { it.copy(readArticleIds = readIds) }
-                }
-            }
-            launch {
                 prefsRepository.notificationsEnabledFlow.collect { enabled ->
                     _uiState.update { it.copy(notificationsEnabled = enabled) }
                 }
@@ -363,6 +331,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     val banner = state.statusBanner
                     if (banner == null) {
                         bannerAutoCloseJob?.cancel()
+                        lastScheduledBanner = null
                     } else if (banner != lastScheduledBanner) {
                         lastScheduledBanner = banner
                         scheduleBannerAutoClose()
@@ -372,12 +341,64 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private var lastScheduledBanner: String? = null
+    private fun registerConnectivityMonitor() {
+        val cm = getApplication<Application>()
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        runCatching {
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    val wasOffline = _uiState.value.isOfflineMode
+                    _uiState.update { it.copy(isOfflineMode = false) }
+                    if (wasOffline && isAppInForeground) {
+                        refreshFeeds(showFullLoader = false, isAutoUpdate = true)
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    if (!isDeviceOnline()) {
+                        _uiState.update { it.copy(isOfflineMode = true) }
+                    }
+                }
+            }
+            connectivityCallback = callback
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(request, callback)
+        }.onFailure { err ->
+            Log.w(TAG, "Unable to register NetworkCallback", err)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        connectivityCallback?.let { cb ->
+            val cm = getApplication<Application>()
+                .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            runCatching { cm?.unregisterNetworkCallback(cb) }
+        }
+        connectivityCallback = null
+    }
+
+    fun setAppForeground(inForeground: Boolean) {
+        if (isAppInForeground == inForeground) return
+        isAppInForeground = inForeground
+        if (inForeground) {
+            startAutoUpdateLoop()
+            val staleMillis = System.currentTimeMillis() - lastFetchCompletedMillis
+            if (staleMillis >= 45_000L && _uiState.value.profileInitialized) {
+                refreshFeeds(showFullLoader = false, isAutoUpdate = true)
+            }
+        } else {
+            autoUpdateJob?.cancel()
+            autoUpdateJob = null
+        }
+    }
 
     private fun scheduleBannerAutoClose() {
         bannerAutoCloseJob?.cancel()
         bannerAutoCloseJob = viewModelScope.launch {
-            delay(2800L)
+            delay(3200L)
             lastScheduledBanner = null
             _uiState.update { it.copy(statusBanner = null) }
         }
@@ -388,9 +409,193 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         autoUpdateJob = viewModelScope.launch {
             while (isActive) {
                 delay(AUTO_UPDATE_INTERVAL_MS)
-                refreshFeeds(showFullLoader = false, isAutoUpdate = true)
+                if (isAppInForeground) {
+                    refreshFeeds(showFullLoader = false, isAutoUpdate = true)
+                }
             }
         }
+    }
+
+    private fun scheduleRecompute(debounceMs: Long = 0L) {
+        recomputeJob?.cancel()
+        recomputeJob = viewModelScope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            val snapshot = _uiState.value
+            val computed = withContext(Dispatchers.Default) {
+                val allClusters = NewsClusterEngine.clusterAndDeduplicate(snapshot.articles)
+                val visible = computeVisibleClusters(
+                    allFeedClusters = allClusters,
+                    savedArticles = snapshot.savedArticles,
+                    readIds = snapshot.readArticleIds,
+                    selectedCategory = snapshot.selectedCategory,
+                    selectedSourceId = snapshot.selectedSourceId,
+                    dateFilter = snapshot.dateFilter,
+                    sortOption = snapshot.sortOption,
+                    showSavedOnly = snapshot.showSavedOnly,
+                    showUnreadOnly = snapshot.showUnreadOnly,
+                    showSuggestedOnly = snapshot.showSuggestedOnly,
+                    searchQuery = snapshot.searchQuery
+                )
+                val counts = computeCategoryCounts(snapshot.articles)
+                val topics = computeSearchTopics(snapshot.articles)
+                val unread = snapshot.articles.count { it.id !in snapshot.readArticleIds }
+                Triple(allClusters, visible, Triple(counts, topics, unread))
+            }
+            _uiState.update { current ->
+                current.copy(
+                    allClusters = computed.first,
+                    visibleClusters = computed.second,
+                    categoryCounts = computed.third.first,
+                    suggestedSearchTopics = computed.third.second,
+                    unreadCountInFeed = computed.third.third
+                )
+            }
+        }
+    }
+
+    private fun computeVisibleClusters(
+        allFeedClusters: List<ArticleCluster>,
+        savedArticles: List<NewsArticle>,
+        readIds: Set<String>,
+        selectedCategory: NewsCategory,
+        selectedSourceId: String?,
+        dateFilter: DateFilterOption,
+        sortOption: SearchSortOption,
+        showSavedOnly: Boolean,
+        showUnreadOnly: Boolean,
+        showSuggestedOnly: Boolean,
+        searchQuery: String
+    ): List<ArticleCluster> {
+        val baseClusters = if (showSavedOnly) {
+            savedArticles.map { saved ->
+                ArticleCluster(
+                    clusterId = "saved_${saved.id}",
+                    primaryArticle = saved,
+                    relatedReports = listOf(saved)
+                )
+            }
+        } else {
+            allFeedClusters
+        }
+
+        val effectiveDateFilter = if (showSavedOnly) DateFilterOption.ALL_7_DAYS else dateFilter
+        val effectiveCategory = if (showSavedOnly) NewsCategory.ALL else selectedCategory
+        val effectiveSource = if (showSavedOnly) null else selectedSourceId
+
+        val filtered = if (showSavedOnly) {
+            // For saved bookmarks, include any saved item regardless of 7-day age unless filtered by query/unread
+            NewsClusterEngine.filterAndSortClusters(
+                clusters = baseClusters,
+                query = searchQuery,
+                selectedCategory = NewsCategory.ALL,
+                selectedSourceId = null,
+                dateFilter = DateFilterOption.ALL_7_DAYS,
+                unreadOnly = showUnreadOnly,
+                readArticleIds = readIds,
+                sortOption = sortOption,
+                nowMillis = Long.MAX_VALUE / 2
+            )
+        } else {
+            NewsClusterEngine.filterAndSortClusters(
+                clusters = baseClusters,
+                query = searchQuery,
+                selectedCategory = effectiveCategory,
+                selectedSourceId = effectiveSource,
+                dateFilter = effectiveDateFilter,
+                unreadOnly = showUnreadOnly,
+                readArticleIds = readIds,
+                sortOption = sortOption
+            )
+        }
+
+        return if (showSuggestedOnly && !showSavedOnly && searchQuery.isBlank()) {
+            rankSuggestedClusters(filtered, readIds, savedArticles)
+        } else {
+            filtered
+        }
+    }
+
+    private fun rankSuggestedClusters(
+        candidates: List<ArticleCluster>,
+        readArticleIds: Set<String>,
+        savedArticles: List<NewsArticle>
+    ): List<ArticleCluster> {
+        if (candidates.isEmpty()) return candidates
+        val now = System.currentTimeMillis()
+        val readArticles = _uiState.value.articles.filter { it.id in readArticleIds }
+        val preferredSourceIds = (readArticles + savedArticles)
+            .groupingBy { it.sourceId }
+            .eachCount()
+        val preferredTokens = (readArticles.take(15) + savedArticles.take(15))
+            .flatMap { NewsClusterEngine.extractTopicTokens(it.title) }
+            .toSet()
+
+        val scored = candidates.map { cluster ->
+            val article = cluster.primaryArticle
+            val unreadScore = if (article.id !in readArticleIds) 6 else 0
+            val multiPublisherScore = if (cluster.publisherCount > 1) cluster.publisherCount * 2 else 0
+            val sourceAffinity = (preferredSourceIds[article.sourceId] ?: 0).coerceAtMost(4)
+            val topicOverlap = NewsClusterEngine.extractTopicTokens(article.title)
+                .count { it in preferredTokens }.coerceAtMost(3) * 3
+            val ageHours = ((now - article.publishedEpochMillis).coerceAtLeast(0L)) / 3_600_000L
+            val freshnessScore = when {
+                ageHours <= 6L -> 5
+                ageHours <= 24L -> 3
+                ageHours <= 48L -> 1
+                else -> 0
+            }
+            val score = unreadScore + multiPublisherScore + sourceAffinity + topicOverlap + freshnessScore
+            cluster to score
+        }.sortedWith(
+            compareByDescending<Pair<ArticleCluster, Int>> { it.second }
+                .thenByDescending { it.first.primaryArticle.publishedEpochMillis }
+        )
+
+        val remaining = scored.map { it.first }.toMutableList()
+        val result = mutableListOf<ArticleCluster>()
+        var lastSourceId: String? = null
+        while (remaining.isNotEmpty()) {
+            val pickIndex = remaining.indexOfFirst { it.primaryArticle.sourceId != lastSourceId }
+                .takeIf { it >= 0 } ?: 0
+            val chosen = remaining.removeAt(pickIndex)
+            result.add(chosen)
+            lastSourceId = chosen.primaryArticle.sourceId
+        }
+        return result
+    }
+
+    private fun computeCategoryCounts(articles: List<NewsArticle>): Map<NewsCategory, Int> {
+        return buildMap {
+            put(NewsCategory.ALL, articles.size)
+            NewsCategory.entries.filter { it != NewsCategory.ALL }.forEach { category ->
+                put(category, articles.count { it.category == category })
+            }
+        }
+    }
+
+    private fun computeSearchTopics(articles: List<NewsArticle>): List<String> {
+        if (articles.isEmpty()) return emptyList()
+        val sourceChips = articles
+            .groupingBy { it.sourceName }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(4)
+
+        val keywordChips = articles
+            .take(45)
+            .flatMap { NewsClusterEngine.extractTopicTokens(it.title) }
+            .filter { it.length >= 4 }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .filter { it.value >= 2 }
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(5)
+
+        return (keywordChips + sourceChips).distinct().take(8)
     }
 
     fun signInReader(name: String, email: String) {
@@ -444,6 +649,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 showSuggestedOnly = false
             )
         }
+        scheduleRecompute()
     }
 
     fun selectSourceFilter(sourceId: String?) {
@@ -455,6 +661,33 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 showSuggestedOnly = false
             )
         }
+        scheduleRecompute()
+    }
+
+    fun setDateFilter(dateFilter: DateFilterOption) {
+        _uiState.update { it.copy(dateFilter = dateFilter) }
+        scheduleRecompute()
+    }
+
+    fun setSortOption(sortOption: SearchSortOption) {
+        _uiState.update { it.copy(sortOption = sortOption) }
+        scheduleRecompute()
+    }
+
+    fun resetSearchFilters() {
+        _uiState.update {
+            it.copy(
+                searchQuery = "",
+                selectedCategory = NewsCategory.ALL,
+                selectedSourceId = null,
+                dateFilter = DateFilterOption.ALL_7_DAYS,
+                sortOption = SearchSortOption.NEWEST,
+                showUnreadOnly = false,
+                showSuggestedOnly = false,
+                showSavedOnly = false
+            )
+        }
+        scheduleRecompute()
     }
 
     fun selectSavedOnly(enabled: Boolean = true) {
@@ -465,6 +698,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 selectedSourceId = if (enabled) null else it.selectedSourceId
             )
         }
+        scheduleRecompute()
     }
 
     fun toggleSuggestedOnly() {
@@ -475,6 +709,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 showSavedOnly = if (next) false else it.showSavedOnly
             )
         }
+        scheduleRecompute()
     }
 
     fun toggleUnreadOnly() {
@@ -482,6 +717,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             prefsRepository.setUnreadOnlyFilter(next)
             _uiState.update { it.copy(showUnreadOnly = next) }
+            scheduleRecompute()
         }
     }
 
@@ -508,6 +744,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
+        scheduleRecompute(debounceMs = if (query.isEmpty()) 0L else 120L)
     }
 
     fun setReaderTheme(mode: ReaderThemeMode) {
@@ -533,6 +770,148 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openNotificationPrefsDialog() {
+        _uiState.update { it.copy(showNotificationPrefsDialog = true) }
+    }
+
+    fun dismissNotificationPrefsDialog() {
+        _uiState.update { it.copy(showNotificationPrefsDialog = false) }
+    }
+
+    fun setNotificationBreakingOnly(breakingOnly: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setNotificationBreakingOnly(breakingOnly)
+            _uiState.update { it.copy(notificationBreakingOnly = breakingOnly) }
+        }
+    }
+
+    fun toggleNotificationSource(sourceId: String) {
+        viewModelScope.launch {
+            val current = _uiState.value.notificationSourceIds
+            val updated = if (sourceId in current) current - sourceId else current + sourceId
+            prefsRepository.setNotificationSourceIds(updated)
+            _uiState.update { it.copy(notificationSourceIds = updated) }
+        }
+    }
+
+    fun toggleNotificationCategory(category: NewsCategory) {
+        if (category == NewsCategory.ALL) {
+            viewModelScope.launch {
+                prefsRepository.setNotificationCategories(emptySet())
+                _uiState.update { it.copy(notificationCategories = emptySet()) }
+            }
+            return
+        }
+        viewModelScope.launch {
+            val current = _uiState.value.notificationCategories
+            val updated = if (category in current) current - category else current + category
+            prefsRepository.setNotificationCategories(updated)
+            _uiState.update { it.copy(notificationCategories = updated) }
+        }
+    }
+
+    fun resetNotificationFilters() {
+        viewModelScope.launch {
+            prefsRepository.setNotificationBreakingOnly(false)
+            prefsRepository.setNotificationSourceIds(emptySet())
+            prefsRepository.setNotificationCategories(emptySet())
+            _uiState.update {
+                it.copy(
+                    notificationBreakingOnly = false,
+                    notificationSourceIds = emptySet(),
+                    notificationCategories = emptySet()
+                )
+            }
+        }
+    }
+
+    fun openCacheManagerDialog() {
+        _uiState.update { it.copy(showCacheManagerDialog = true) }
+        refreshStorageStats()
+    }
+
+    fun dismissCacheManagerDialog() {
+        _uiState.update { it.copy(showCacheManagerDialog = false) }
+    }
+
+    fun refreshStorageStats() {
+        viewModelScope.launch {
+            val snapshot = _uiState.value
+            val stats = offlineCache.calculateStorageStats(
+                feedArticleCount = snapshot.articles.size,
+                savedArticleCount = snapshot.savedArticles.size
+            )
+            _uiState.update { it.copy(storageStats = stats) }
+        }
+    }
+
+    fun syncOfflineNow() {
+        if (!isDeviceOnline()) {
+            _uiState.update {
+                it.copy(statusBanner = "အင်တာနက်ချိတ်ဆက်မှုမရှိပါ။ အွန်လိုင်းပြန်ရလျှင် အလိုအလျောက် Sync လုပ်ပေးပါမည်။")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingOffline = true) }
+            refreshFeeds(showFullLoader = false)
+            if (_uiState.value.articles.isNotEmpty() && !_uiState.value.dataSaverEnabled) {
+                syncAllArticlesForOffline(_uiState.value.articles)
+            }
+            refreshStorageStats()
+            _uiState.update {
+                it.copy(
+                    isSyncingOffline = false,
+                    statusBanner = "အော့ဖ်လိုင်းသတင်းများ Sync လုပ်ပြီးပါပြီ"
+                )
+            }
+        }
+    }
+
+    fun clearTemporaryCaches() {
+        viewModelScope.launch {
+            offlineCache.clearNonBookmarkCaches(feedService = feedService, clearFeedJson = false)
+            refreshStorageStats()
+            _uiState.update {
+                it.copy(statusBanner = "ယာယီဖိုင်နှင့် ပုံ Cache များ ရှင်းလင်းပြီးပါပြီ (သိမ်းပြီးသတင်းများ မပျက်ပါ)")
+            }
+        }
+    }
+
+    fun clearAllBookmarks() {
+        viewModelScope.launch {
+            offlineCache.clearSavedArticles()
+            prefsRepository.setBookmarkedIds(emptySet())
+            _uiState.update {
+                it.copy(
+                    savedArticles = emptyList(),
+                    bookmarkedArticleIds = emptySet(),
+                    showSavedOnly = false,
+                    statusBanner = "သိမ်းဆည်းထားသော သတင်းအားလုံး ဖျက်ပြီးပါပြီ"
+                )
+            }
+            scheduleRecompute()
+            refreshStorageStats()
+        }
+    }
+
+    fun openComparisonSheet(cluster: ArticleCluster) {
+        _uiState.update { it.copy(comparisonCluster = cluster) }
+    }
+
+    fun openComparisonForArticle(article: NewsArticle) {
+        val cluster = _uiState.value.clusterForArticle(article) ?: ArticleCluster(
+            clusterId = "cluster_${article.id}",
+            primaryArticle = article,
+            relatedReports = listOf(article)
+        )
+        _uiState.update { it.copy(comparisonCluster = cluster) }
+    }
+
+    fun dismissComparisonSheet() {
+        _uiState.update { it.copy(comparisonCluster = null) }
+    }
+
     fun adjustReaderFontScale(delta: Float) {
         viewModelScope.launch {
             val next = (_uiState.value.readerFontScale + delta).coerceIn(0.85f, 1.5f)
@@ -546,9 +925,10 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun markAllVisibleAsRead() {
-        val unreadIds = _uiState.value.visibleArticles
-            .map { it.id }
+        val unreadIds = _uiState.value.visibleClusters
+            .flatMap { cluster -> cluster.relatedReports.map { it.id } }
             .filter { it !in _uiState.value.readArticleIds }
+            .distinct()
         if (unreadIds.isEmpty()) return
 
         viewModelScope.launch {
@@ -559,6 +939,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     statusBanner = "သတင်း ${unreadIds.size} ပုဒ်ကို ဖတ်ပြီးသားအဖြစ် မှတ်သားပြီးပါပြီ"
                 )
             }
+            scheduleRecompute()
         }
     }
 
@@ -595,6 +976,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
             }
+            scheduleRecompute()
 
             if (!isCurrentlySaved && isDeviceOnline() &&
                 (article.content.length < 450 || !article.content.contains("\n\n"))
@@ -614,6 +996,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                             selectedArticle = if (current.selectedArticle?.id == article.id) enriched else current.selectedArticle
                         )
                     }
+                    scheduleRecompute()
                 }
             }
         }
@@ -636,7 +1019,13 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         showFullLoader: Boolean = false,
         isAutoUpdate: Boolean = false
     ) {
-        viewModelScope.launch {
+        if (refreshJob?.isActive == true && isAutoUpdate) {
+            return
+        }
+        if (!isAutoUpdate) {
+            refreshJob?.cancel()
+        }
+        refreshJob = viewModelScope.launch {
             val activeSources = _uiState.value.sources.filter { it.isEnabled }
             if (activeSources.isEmpty()) {
                 offlineCache.saveArticles(emptyList())
@@ -647,6 +1036,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                         isRefreshing = false
                     )
                 }
+                scheduleRecompute()
                 return@launch
             }
 
@@ -669,6 +1059,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     )
                 }
+                scheduleRecompute()
                 return@launch
             }
 
@@ -685,7 +1076,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 val fetchedRecent = coroutineScope {
                     activeSources.map { source ->
                         async {
-                            withTimeoutOrNull(12_000L) {
+                            withTimeoutOrNull(14_000L) {
                                 runCatching {
                                     feedService.fetchArticles(source)
                                 }.onFailure { err ->
@@ -716,41 +1107,103 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                         .filter { it.sourceId in activeSourceIds && it.publishedEpochMillis >= cutoffMillis }
                 }
 
-                val updatedTime = formatCurrentMyanmarTime()
+                // Compute clustering, counts, and visible feed off the Main thread
+                val snapshotBefore = _uiState.value
+                val derived = withContext(Dispatchers.Default) {
+                    val clusters = NewsClusterEngine.clusterAndDeduplicate(mergedArticles)
+                    val visible = computeVisibleClusters(
+                        allFeedClusters = clusters,
+                        savedArticles = snapshotBefore.savedArticles,
+                        readIds = snapshotBefore.readArticleIds,
+                        selectedCategory = snapshotBefore.selectedCategory,
+                        selectedSourceId = snapshotBefore.selectedSourceId,
+                        dateFilter = snapshotBefore.dateFilter,
+                        sortOption = snapshotBefore.sortOption,
+                        showSavedOnly = snapshotBefore.showSavedOnly,
+                        showUnreadOnly = snapshotBefore.showUnreadOnly,
+                        showSuggestedOnly = snapshotBefore.showSuggestedOnly,
+                        searchQuery = snapshotBefore.searchQuery
+                    )
+                    val counts = computeCategoryCounts(mergedArticles)
+                    val topics = computeSearchTopics(mergedArticles)
+                    val unread = mergedArticles.count { it.id !in snapshotBefore.readArticleIds }
+                    Triple(clusters, visible, Triple(counts, topics, unread))
+                }
 
+                val updatedTime = formatCurrentMyanmarTime()
                 var bannerMessage = _uiState.value.statusBanner
+
                 if (fetchedRecent.isNotEmpty()) {
                     if (knownArticleUrls.isEmpty()) {
-                        knownArticleUrls = fetchedRecent.map { it.articleUrl }.take(600).toSet()
+                        knownArticleUrls = fetchedRecent.map { it.articleUrl }.take(1500).toSet()
+                        notifiedClusterKeys = derived.first.map { it.clusterId }.take(600).toSet()
                         prefsRepository.saveKnownArticleUrls(knownArticleUrls)
+                        prefsRepository.saveNotifiedClusterKeys(notifiedClusterKeys)
                     } else {
                         val newlyAdded = fetchedRecent.filter { it.articleUrl !in knownArticleUrls }
                         if (newlyAdded.isNotEmpty()) {
                             knownArticleUrls = (fetchedRecent.map { it.articleUrl } + knownArticleUrls)
                                 .distinct()
-                                .take(600)
+                                .take(1500)
                                 .toSet()
                             prefsRepository.saveKnownArticleUrls(knownArticleUrls)
 
+                            val newUrlSet = newlyAdded.map { it.articleUrl }.toSet()
+                            val stateNow = _uiState.value
                             val updatedSites = newlyAdded.map { it.sourceName }.distinct()
-                            if (_uiState.value.notificationsEnabled) {
-                                notificationHelper.notifyNewArticles(newlyAdded)
-                            }
                             bannerMessage = "သတင်းအသစ် ${newlyAdded.size} ပုဒ် • ${updatedSites.joinToString(", ")}"
+
+                            if (stateNow.notificationsEnabled) {
+                                val candidateClusters = derived.first.filter { cluster ->
+                                    cluster.clusterId !in notifiedClusterKeys &&
+                                        cluster.relatedReports.any { it.articleUrl in newUrlSet } &&
+                                        (stateNow.notificationSourceIds.isEmpty() ||
+                                            cluster.relatedReports.any { it.sourceId in stateNow.notificationSourceIds }) &&
+                                        (stateNow.notificationCategories.isEmpty() ||
+                                            cluster.relatedReports.any { it.category in stateNow.notificationCategories }) &&
+                                        (!stateNow.notificationBreakingOnly ||
+                                            NewsClusterEngine.isImportantBreakingStory(cluster))
+                                }
+
+                                if (candidateClusters.isNotEmpty()) {
+                                    val hasBreaking = candidateClusters.any {
+                                        NewsClusterEngine.isImportantBreakingStory(it)
+                                    }
+                                    notificationHelper.notifyNewArticles(
+                                        newArticles = candidateClusters.map { it.primaryArticle },
+                                        isBreakingHighlight = hasBreaking
+                                    )
+                                    notifiedClusterKeys = (candidateClusters.map { it.clusterId } + notifiedClusterKeys)
+                                        .distinct()
+                                        .take(600)
+                                        .toSet()
+                                    prefsRepository.saveNotifiedClusterKeys(notifiedClusterKeys)
+                                }
+                            }
                         }
                     }
                 }
 
                 offlineCache.saveArticles(mergedArticles)
+                lastFetchCompletedMillis = System.currentTimeMillis()
 
                 _uiState.update { state ->
                     val updatedSelected = state.selectedArticle?.let { sel ->
                         val found = mergedArticles.find { it.id == sel.id }
                         if (found != null && found.content.length > sel.content.length) found else sel
                     }
+                    val updatedComparison = state.comparisonCluster?.let { prevCluster ->
+                        derived.first.find { it.clusterId == prevCluster.clusterId } ?: prevCluster
+                    }
                     state.copy(
                         articles = mergedArticles,
+                        allClusters = derived.first,
+                        visibleClusters = derived.second,
+                        categoryCounts = derived.third.first,
+                        suggestedSearchTopics = derived.third.second,
+                        unreadCountInFeed = derived.third.third,
                         selectedArticle = updatedSelected,
+                        comparisonCluster = updatedComparison,
                         isOfflineMode = fetchedRecent.isEmpty() && mergedArticles.isNotEmpty(),
                         feedStatus = if (mergedArticles.isEmpty() && state.savedArticles.isEmpty()) {
                             FeedStatus.Error("လွန်ခဲ့သော ၇ ရက်အတွင်း သတင်းများ ရယူ၍မရနိုင်ပါ။")
@@ -783,15 +1236,11 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                         isRefreshing = false
                     )
                 }
+                scheduleRecompute()
             }
         }
     }
 
-    /**
-     * Batched offline full-text + image cache syncing.
-     * Batches state emissions to avoid per-article LazyColumn recomposition jank.
-     * Disabled automatically when Data Saver Mode is active.
-     */
     private fun syncAllArticlesForOffline(articles: List<NewsArticle>) {
         if (_uiState.value.dataSaverEnabled) return
 
@@ -801,10 +1250,11 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             val imageLoader = app.imageLoader
             articles.mapNotNull { it.imageUrl }
                 .distinct()
-                .take(60)
+                .take(45)
                 .forEach { imageUrl ->
                     val request = ImageRequest.Builder(app)
                         .data(imageUrl)
+                        .size(320, 280)
                         .diskCachePolicy(CachePolicy.ENABLED)
                         .networkCachePolicy(CachePolicy.ENABLED)
                         .build()
@@ -813,7 +1263,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
             val pendingArticles = articles
                 .filter { it.content.length < 450 || !it.content.contains("\n\n") }
-                .take(48)
+                .take(36)
             if (pendingArticles.isEmpty()) return@launch
 
             val limiter = Semaphore(3)
@@ -855,6 +1305,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     selectedArticle = updatedSelected
                 )
             }
+            scheduleRecompute()
 
             offlineCache.saveArticles(_uiState.value.articles)
             if (_uiState.value.savedArticles.isNotEmpty()) {
@@ -898,9 +1349,11 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 readArticleIds = it.readArticleIds + article.id,
                 readerQueueIds = queueIds,
                 selectedArticle = initialArticle,
+                comparisonCluster = null,
                 isLoadingFullArticle = onlineNow && cachedBody == null && !alreadyComplete
             )
         }
+        scheduleRecompute()
 
         if (!onlineNow || cachedBody != null || alreadyComplete) return
 
@@ -988,10 +1441,6 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(showCreditsPolicyDialog = false) }
     }
 
-    /**
-     * Discovers RSS OR non-RSS HTML news websites (e.g. https://elevenmyanmar.com/)
-     * and IMMEDIATELY loads their pre-fetched articles into the feed with zero extra delay.
-     */
     fun addWebsiteSource(url: String, customName: String, category: NewsCategory) {
         val trimmedUrl = url.trim()
         if (trimmedUrl.isBlank()) {
@@ -1045,7 +1494,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                 if (immediateArticles.isNotEmpty()) {
                     knownArticleUrls = (immediateArticles.map { it.articleUrl } + knownArticleUrls)
                         .distinct()
-                        .take(600)
+                        .take(1500)
                         .toSet()
                     prefsRepository.saveKnownArticleUrls(knownArticleUrls)
                     offlineCache.saveArticles(mergedArticles)
@@ -1060,15 +1509,15 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                         isOfflineMode = false,
                         isAddingSource = false,
                         showAddSourceDialog = false,
-                        selectedCategory = newSource.category,
+                        selectedCategory = NewsCategory.ALL,
                         selectedSourceId = newSource.id,
                         showSavedOnly = false,
                         lastUpdatedLabel = updatedTime,
                         statusBanner = "${newSource.name} မှ သတင်း ${immediateArticles.size} ပုဒ် ချက်ချင်းတင်ပြီးပါပြီ"
                     )
                 }
+                scheduleRecompute()
 
-                // Quietly cache newly added source's articles if Data Saver is off
                 if (immediateArticles.isNotEmpty() && !_uiState.value.dataSaverEnabled) {
                     syncAllArticlesForOffline(immediateArticles)
                 }
@@ -1110,6 +1559,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     selectedSourceId = if (it.selectedSourceId == sourceId) null else it.selectedSourceId
                 )
             }
+            scheduleRecompute()
         }
     }
 

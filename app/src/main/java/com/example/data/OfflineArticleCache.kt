@@ -2,7 +2,11 @@ package com.example.data
 
 import android.content.Context
 import android.util.Log
+import android.webkit.CookieManager
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
 import com.example.model.NewsArticle
+import com.example.model.StorageStats
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -17,10 +21,11 @@ private const val SEVEN_DAYS_MILLIS = 7L * 24L * 60L * 60L * 1000L
 
 class OfflineArticleCache(context: Context) {
 
-    private val cacheFile = File(context.filesDir, "offline_articles_v1.json")
-    private val tempFile = File(context.filesDir, "offline_articles_v1.json.tmp")
-    private val savedFile = File(context.filesDir, "saved_articles_v1.json")
-    private val savedTempFile = File(context.filesDir, "saved_articles_v1.json.tmp")
+    private val appContext = context.applicationContext
+    private val cacheFile = File(appContext.filesDir, "offline_articles_v1.json")
+    private val tempFile = File(appContext.filesDir, "offline_articles_v1.json.tmp")
+    private val savedFile = File(appContext.filesDir, "saved_articles_v1.json")
+    private val savedTempFile = File(appContext.filesDir, "saved_articles_v1.json.tmp")
     private val mutex = Mutex()
 
     private val moshi = Moshi.Builder()
@@ -86,6 +91,69 @@ class OfflineArticleCache(context: Context) {
                 Log.w(TAG, "Failed writing saved articles", err)
             }
         }
+    }
+
+    suspend fun clearSavedArticles() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            runCatching {
+                if (savedFile.exists()) savedFile.delete()
+                if (savedTempFile.exists()) savedTempFile.delete()
+            }.onFailure { err ->
+                Log.w(TAG, "Failed clearing saved articles", err)
+            }
+        }
+    }
+
+    @OptIn(ExperimentalCoilApi::class)
+    suspend fun clearNonBookmarkCaches(
+        feedService: NewsFeedService,
+        clearFeedJson: Boolean = false
+    ) = withContext(Dispatchers.IO) {
+        runCatching {
+            feedService.clearHttpAndMemoryCaches()
+            runCatching {
+                CookieManager.getInstance().apply {
+                    removeAllCookies(null)
+                    flush()
+                }
+            }
+            val imageLoader = appContext.imageLoader
+            imageLoader.memoryCache?.clear()
+            imageLoader.diskCache?.clear()
+
+            if (clearFeedJson) {
+                mutex.withLock {
+                    if (cacheFile.exists()) cacheFile.delete()
+                    if (tempFile.exists()) tempFile.delete()
+                }
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed clearing temporary caches", err)
+        }
+    }
+
+    suspend fun calculateStorageStats(
+        feedArticleCount: Int,
+        savedArticleCount: Int
+    ): StorageStats = withContext(Dispatchers.IO) {
+        val httpDir = File(appContext.cacheDir, "news_http_cache_v4")
+        val coilDir = File(appContext.cacheDir, "coil_image_cache_v1")
+        val totalBytes = folderSize(httpDir) +
+            folderSize(coilDir) +
+            (if (cacheFile.exists()) cacheFile.length() else 0L) +
+            (if (savedFile.exists()) savedFile.length() else 0L)
+
+        StorageStats(
+            feedArticleCount = feedArticleCount,
+            savedArticleCount = savedArticleCount,
+            totalCacheBytes = totalBytes
+        )
+    }
+
+    private fun folderSize(file: File): Long {
+        if (!file.exists()) return 0L
+        if (file.isFile) return file.length()
+        return file.listFiles()?.sumOf { folderSize(it) } ?: 0L
     }
 
     private fun writeAtomically(target: File, temp: File, json: String) {

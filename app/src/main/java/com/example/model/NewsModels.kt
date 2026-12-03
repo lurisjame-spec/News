@@ -9,8 +9,23 @@ enum class NewsCategory(
 ) {
     ALL("All", "သတင်းအားလုံး"),
     BURMA("Myanmar", "မြန်မာ့သတင်း"),
-    WORLD("World", "ကမ္ဘာ့သတင်း"),
-    SPORTS("Sports & Tech", "အားကစားနှင့် နည်းပညာ")
+    POLITICS("Politics", "နိုင်ငံရေး"),
+    ECONOMY("Economy", "စီးပွားရေး"),
+    BUSINESS("Business", "စီးပွားလုပ်ငန်း"),
+    TECHNOLOGY("Technology", "နည်းပညာ"),
+    WORLD("World News", "ကမ္ဘာ့သတင်း"),
+    SPORTS("Sports", "အားကစား")
+}
+
+enum class DateFilterOption(val burmeseLabel: String, val maxAgeMillis: Long?) {
+    ALL_7_DAYS("၇ ရက်အတွင်း", 7L * 24L * 60L * 60L * 1000L),
+    TODAY("ယနေ့ (၂၄ နာရီ)", 24L * 60L * 60L * 1000L),
+    LAST_3_DAYS("၃ ရက်အတွင်း", 3L * 24L * 60L * 60L * 1000L)
+}
+
+enum class SearchSortOption(val burmeseLabel: String) {
+    NEWEST("အသစ်ဆုံး"),
+    RELEVANCE("ကိုက်ညီမှုအလိုက်")
 }
 
 enum class ReaderThemeMode(val burmeseName: String) {
@@ -56,4 +71,24 @@ data class NewsArticle(
     val publishedLabel: String,
     val publishedEpochMillis: Long,
     val author: String? = null
+)
+
+@Immutable
+data class ArticleCluster(
+    val clusterId: String,
+    val primaryArticle: NewsArticle,
+    val relatedReports: List<NewsArticle>
+) {
+    val publisherCount: Int
+        get() = relatedReports.distinctBy { it.sourceId }.size
+
+    val hasMultiplePublishers: Boolean
+        get() = publisherCount > 1
+}
+
+@Immutable
+data class StorageStats(
+    val feedArticleCount: Int = 0,
+    val savedArticleCount: Int = 0,
+    val totalCacheBytes: Long = 0L
 )

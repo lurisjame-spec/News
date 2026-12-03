@@ -43,16 +43,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.NewsNotificationHelper
-import com.example.model.NewsCategory
 import com.example.model.ReaderThemeMode
 import com.example.ui.NewsUiState
 import com.example.ui.NewsViewModel
 import com.example.ui.components.AddSourceDialog
+import com.example.ui.components.CacheStorageDialog
 import com.example.ui.components.CategorySlideBarContent
 import com.example.ui.components.CreditsPolicyDialog
+import com.example.ui.components.NotificationPreferencesDialog
+import com.example.ui.components.SourceComparisonDialog
 import com.example.ui.screens.AnimatedLoginScreen
 import com.example.ui.screens.ArticleReaderScreen
 import com.example.ui.screens.NewsFeedScreen
@@ -90,6 +94,13 @@ fun BurmaNewsAppHost(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isNightMode = uiState.readerThemeMode == ReaderThemeMode.NIGHT_MODE
+
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        viewModel.setAppForeground(true)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        viewModel.setAppForeground(false)
+    }
 
     LaunchedEffect(notificationArticleUrl, uiState.articles, uiState.savedArticles) {
         if (!notificationArticleUrl.isNullOrBlank() &&
@@ -157,15 +168,6 @@ fun BurmaNewsApp(
         }
     }
 
-    val articleCounts = remember(uiState.articles) {
-        buildMap {
-            put(NewsCategory.ALL, uiState.articles.size)
-            NewsCategory.entries.filter { it != NewsCategory.ALL }.forEach { category ->
-                put(category, uiState.articles.count { it.category == category })
-            }
-        }
-    }
-
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -199,61 +201,106 @@ fun BurmaNewsApp(
                     }
 
                     Box(modifier = Modifier.fillMaxSize()) {
-                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                            val isWideScreen = maxWidth >= 840.dp
+                        // Sidebar always starts closed by default across all screen widths;
+                        // users open it intentionally via the menu button or edge swipe.
+                        ModalNavigationDrawer(
+                            drawerState = drawerState,
+                            gesturesEnabled = selectedArticle == null,
+                            drawerContent = {
+                                CategorySlideBarContent(
+                                    profile = uiState.profile,
+                                    selectedCategory = uiState.selectedCategory,
+                                    selectedSourceId = uiState.selectedSourceId,
+                                    showSavedOnly = uiState.showSavedOnly,
+                                    savedCount = uiState.savedArticles.size,
+                                    sources = uiState.sources,
+                                    articleCounts = uiState.categoryCounts,
+                                    notificationsEnabled = uiState.notificationsEnabled,
+                                    dataSaverEnabled = uiState.dataSaverEnabled,
+                                    onSelectCategory = {
+                                        viewModel.selectCategory(it)
+                                        scope.launch { drawerState.close() }
+                                    },
+                                    onSelectSavedOnly = {
+                                        viewModel.selectSavedOnly(true)
+                                        scope.launch { drawerState.close() }
+                                    },
+                                    onSelectSourceFilter = {
+                                        viewModel.selectSourceFilter(it)
+                                        scope.launch { drawerState.close() }
+                                    },
+                                    onToggleSourceEnabled = { viewModel.toggleSourceEnabled(it) },
+                                    onRemoveSource = { viewModel.removeSource(it) },
+                                    onRestoreDefaults = { viewModel.restoreDefaultSources() },
+                                    onToggleNotifications = handleToggleNotifications,
+                                    onOpenNotificationPrefs = {
+                                        scope.launch { drawerState.close() }
+                                        viewModel.openNotificationPrefsDialog()
+                                    },
+                                    onToggleDataSaver = {
+                                        viewModel.setDataSaverEnabled(it)
+                                        scope.launch { drawerState.close() }
+                                    },
+                                    onOpenCacheManager = {
+                                        scope.launch { drawerState.close() }
+                                        viewModel.openCacheManagerDialog()
+                                    },
+                                    onOpenAddWebsite = {
+                                        scope.launch { drawerState.close() }
+                                        viewModel.openAddSourceDialog()
+                                    },
+                                    onOpenCreditsPolicy = {
+                                        scope.launch { drawerState.close() }
+                                        viewModel.openCreditsPolicyDialog()
+                                    },
+                                    onSignOut = {
+                                        scope.launch { drawerState.close() }
+                                        viewModel.signOutReader()
+                                    },
+                                    onCloseDrawer = { scope.launch { drawerState.close() } }
+                                )
+                            }
+                        ) {
+                            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                val isWideScreen = maxWidth >= 840.dp
 
-                            if (isWideScreen) {
-                                Row(modifier = Modifier.fillMaxSize()) {
-                                    CategorySlideBarContent(
-                                        profile = uiState.profile,
-                                        selectedCategory = uiState.selectedCategory,
-                                        selectedSourceId = uiState.selectedSourceId,
-                                        showSavedOnly = uiState.showSavedOnly,
-                                        savedCount = uiState.savedArticles.size,
-                                        sources = uiState.sources,
-                                        articleCounts = articleCounts,
-                                        notificationsEnabled = uiState.notificationsEnabled,
-                                        dataSaverEnabled = uiState.dataSaverEnabled,
-                                        onSelectCategory = { viewModel.selectCategory(it) },
-                                        onSelectSavedOnly = { viewModel.selectSavedOnly(true) },
-                                        onSelectSourceFilter = { viewModel.selectSourceFilter(it) },
-                                        onToggleSourceEnabled = { viewModel.toggleSourceEnabled(it) },
-                                        onRemoveSource = { viewModel.removeSource(it) },
-                                        onRestoreDefaults = { viewModel.restoreDefaultSources() },
-                                        onToggleNotifications = handleToggleNotifications,
-                                        onToggleDataSaver = { viewModel.setDataSaverEnabled(it) },
-                                        onOpenAddWebsite = { viewModel.openAddSourceDialog() },
-                                        onOpenCreditsPolicy = { viewModel.openCreditsPolicyDialog() },
-                                        onSignOut = { viewModel.signOutReader() }
-                                    )
+                                if (isWideScreen && selectedArticle != null) {
+                                    Row(modifier = Modifier.fillMaxSize()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(0.45f)
+                                                .fillMaxHeight()
+                                        ) {
+                                            NewsFeedScreen(
+                                                uiState = uiState,
+                                                showDrawerButton = true,
+                                                selectedArticleId = selectedArticle.id,
+                                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                                onSearchChange = { viewModel.updateSearchQuery(it) },
+                                                onSelectCategory = { viewModel.selectCategory(it) },
+                                                onSelectSourceFilter = { viewModel.selectSourceFilter(it) },
+                                                onSelectDateFilter = { viewModel.setDateFilter(it) },
+                                                onSelectSortOption = { viewModel.setSortOption(it) },
+                                                onResetSearchFilters = { viewModel.resetSearchFilters() },
+                                                onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
+                                                onToggleNightMode = { viewModel.toggleNightMode() },
+                                                onToggleUnreadOnly = { viewModel.toggleUnreadOnly() },
+                                                onToggleSuggestedOnly = { viewModel.toggleSuggestedOnly() },
+                                                onToggleSavedOnly = { viewModel.selectSavedOnly(!uiState.showSavedOnly) },
+                                                onToggleDataSaver = { viewModel.setDataSaverEnabled(it) },
+                                                onMarkAllRead = { viewModel.markAllVisibleAsRead() },
+                                                onToggleBookmark = { viewModel.toggleBookmark(it) },
+                                                onOpenComparison = { viewModel.openComparisonSheet(it) },
+                                                onArticleClick = { viewModel.openArticle(it) },
+                                                onDismissBanner = { viewModel.dismissBanner() }
+                                            )
+                                        }
 
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(if (selectedArticle != null) 0.45f else 1f)
-                                            .fillMaxHeight()
-                                    ) {
-                                        NewsFeedScreen(
-                                            uiState = uiState,
-                                            showDrawerButton = false,
-                                            selectedArticleId = selectedArticle?.id,
-                                            onOpenDrawer = {},
-                                            onSearchChange = { viewModel.updateSearchQuery(it) },
-                                            onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
-                                            onToggleNightMode = { viewModel.toggleNightMode() },
-                                            onToggleUnreadOnly = { viewModel.toggleUnreadOnly() },
-                                            onToggleSuggestedOnly = { viewModel.toggleSuggestedOnly() },
-                                            onToggleSavedOnly = { viewModel.selectSavedOnly(!uiState.showSavedOnly) },
-                                            onToggleDataSaver = { viewModel.setDataSaverEnabled(it) },
-                                            onMarkAllRead = { viewModel.markAllVisibleAsRead() },
-                                            onToggleBookmark = { viewModel.toggleBookmark(it) },
-                                            onArticleClick = { viewModel.openArticle(it) },
-                                            onDismissBanner = { viewModel.dismissBanner() }
-                                        )
-                                    }
-
-                                    selectedArticle?.let { article ->
-                                        val wideSuggestions = remember(article.id, uiState.articles, uiState.readArticleIds) {
-                                            uiState.suggestedArticlesFor(article)
+                                        val wideSuggestions = remember(selectedArticle.id, uiState.articles, uiState.readArticleIds) {
+                                            uiState.suggestedArticlesFor(selectedArticle)
+                                        }
+                                        val wideCluster = remember(selectedArticle.id, uiState.allClusters) {
+                                            uiState.clusterForArticle(selectedArticle)
                                         }
                                         Box(
                                             modifier = Modifier
@@ -261,22 +308,24 @@ fun BurmaNewsApp(
                                                 .fillMaxHeight()
                                         ) {
                                             ArticleReaderScreen(
-                                                article = article,
+                                                article = selectedArticle,
                                                 suggestedArticles = wideSuggestions,
                                                 isLoadingFullBody = uiState.isLoadingFullArticle,
-                                                isBookmarked = article.id in uiState.bookmarkedArticleIds,
+                                                isBookmarked = selectedArticle.id in uiState.bookmarkedArticleIds,
                                                 dataSaverEnabled = uiState.dataSaverEnabled,
-                                                savedReadingProgress = uiState.readingProgressMap[article.id] ?: 0f,
+                                                savedReadingProgress = uiState.readingProgressMap[selectedArticle.id] ?: 0f,
                                                 hasPreviousArticle = uiState.hasPreviousArticle,
                                                 hasNextArticle = uiState.hasNextArticle,
                                                 readerThemeMode = uiState.readerThemeMode,
                                                 fontScale = uiState.readerFontScale,
                                                 isFullscreen = false,
                                                 showBackButton = true,
+                                                publisherCount = wideCluster?.publisherCount ?: 1,
+                                                onOpenComparison = { viewModel.openComparisonForArticle(selectedArticle) },
                                                 onSelectTheme = { viewModel.setReaderTheme(it) },
                                                 onAdjustFontScale = { viewModel.adjustReaderFontScale(it) },
                                                 onToggleFullscreen = { viewModel.setFullscreenReader(true) },
-                                                onToggleBookmark = { viewModel.toggleBookmark(article) },
+                                                onToggleBookmark = { viewModel.toggleBookmark(selectedArticle) },
                                                 onPreviousArticle = { viewModel.openPreviousArticle() },
                                                 onNextArticle = { viewModel.openNextArticle() },
                                                 onSelectSuggestedArticle = { viewModel.openArticle(it) },
@@ -287,60 +336,7 @@ fun BurmaNewsApp(
                                             )
                                         }
                                     }
-                                }
-                            } else {
-                                // Keep NewsFeedScreen permanently mounted inside ModalNavigationDrawer so its
-                                // LazyListState never detaches or locks upward scrolling when returning from Reader.
-                                ModalNavigationDrawer(
-                                    drawerState = drawerState,
-                                    gesturesEnabled = selectedArticle == null,
-                                    drawerContent = {
-                                        CategorySlideBarContent(
-                                            profile = uiState.profile,
-                                            selectedCategory = uiState.selectedCategory,
-                                            selectedSourceId = uiState.selectedSourceId,
-                                            showSavedOnly = uiState.showSavedOnly,
-                                            savedCount = uiState.savedArticles.size,
-                                            sources = uiState.sources,
-                                            articleCounts = articleCounts,
-                                            notificationsEnabled = uiState.notificationsEnabled,
-                                            dataSaverEnabled = uiState.dataSaverEnabled,
-                                            onSelectCategory = {
-                                                viewModel.selectCategory(it)
-                                                scope.launch { drawerState.close() }
-                                            },
-                                            onSelectSavedOnly = {
-                                                viewModel.selectSavedOnly(true)
-                                                scope.launch { drawerState.close() }
-                                            },
-                                            onSelectSourceFilter = {
-                                                viewModel.selectSourceFilter(it)
-                                                scope.launch { drawerState.close() }
-                                            },
-                                            onToggleSourceEnabled = { viewModel.toggleSourceEnabled(it) },
-                                            onRemoveSource = { viewModel.removeSource(it) },
-                                            onRestoreDefaults = { viewModel.restoreDefaultSources() },
-                                            onToggleNotifications = handleToggleNotifications,
-                                            onToggleDataSaver = {
-                                                viewModel.setDataSaverEnabled(it)
-                                                scope.launch { drawerState.close() }
-                                            },
-                                            onOpenAddWebsite = {
-                                                scope.launch { drawerState.close() }
-                                                viewModel.openAddSourceDialog()
-                                            },
-                                            onOpenCreditsPolicy = {
-                                                scope.launch { drawerState.close() }
-                                                viewModel.openCreditsPolicyDialog()
-                                            },
-                                            onSignOut = {
-                                                scope.launch { drawerState.close() }
-                                                viewModel.signOutReader()
-                                            },
-                                            onCloseDrawer = { scope.launch { drawerState.close() } }
-                                        )
-                                    }
-                                ) {
+                                } else {
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         NewsFeedScreen(
                                             uiState = uiState,
@@ -348,6 +344,11 @@ fun BurmaNewsApp(
                                             selectedArticleId = null,
                                             onOpenDrawer = { scope.launch { drawerState.open() } },
                                             onSearchChange = { viewModel.updateSearchQuery(it) },
+                                            onSelectCategory = { viewModel.selectCategory(it) },
+                                            onSelectSourceFilter = { viewModel.selectSourceFilter(it) },
+                                            onSelectDateFilter = { viewModel.setDateFilter(it) },
+                                            onSelectSortOption = { viewModel.setSortOption(it) },
+                                            onResetSearchFilters = { viewModel.resetSearchFilters() },
                                             onRefresh = { viewModel.refreshFeeds(showFullLoader = false) },
                                             onToggleNightMode = { viewModel.toggleNightMode() },
                                             onToggleUnreadOnly = { viewModel.toggleUnreadOnly() },
@@ -356,6 +357,7 @@ fun BurmaNewsApp(
                                             onToggleDataSaver = { viewModel.setDataSaverEnabled(it) },
                                             onMarkAllRead = { viewModel.markAllVisibleAsRead() },
                                             onToggleBookmark = { viewModel.toggleBookmark(it) },
+                                            onOpenComparison = { viewModel.openComparisonSheet(it) },
                                             onArticleClick = { viewModel.openArticle(it) },
                                             onDismissBanner = { viewModel.dismissBanner() }
                                         )
@@ -376,6 +378,9 @@ fun BurmaNewsApp(
                                                 val portraitSuggestions = remember(readerArticle.id, uiState.articles, uiState.readArticleIds) {
                                                     uiState.suggestedArticlesFor(readerArticle)
                                                 }
+                                                val portraitCluster = remember(readerArticle.id, uiState.allClusters) {
+                                                    uiState.clusterForArticle(readerArticle)
+                                                }
                                                 ArticleReaderScreen(
                                                     article = readerArticle,
                                                     suggestedArticles = portraitSuggestions,
@@ -389,6 +394,8 @@ fun BurmaNewsApp(
                                                     fontScale = uiState.readerFontScale,
                                                     isFullscreen = false,
                                                     showBackButton = true,
+                                                    publisherCount = portraitCluster?.publisherCount ?: 1,
+                                                    onOpenComparison = { viewModel.openComparisonForArticle(readerArticle) },
                                                     onSelectTheme = { viewModel.setReaderTheme(it) },
                                                     onAdjustFontScale = { viewModel.adjustReaderFontScale(it) },
                                                     onToggleFullscreen = { viewModel.setFullscreenReader(true) },
@@ -418,6 +425,9 @@ fun BurmaNewsApp(
                                 val fullscreenSuggestions = remember(fullscreenArticle.id, uiState.articles, uiState.readArticleIds) {
                                     uiState.suggestedArticlesFor(fullscreenArticle)
                                 }
+                                val fullscreenCluster = remember(fullscreenArticle.id, uiState.allClusters) {
+                                    uiState.clusterForArticle(fullscreenArticle)
+                                }
                                 ArticleReaderScreen(
                                     article = fullscreenArticle,
                                     suggestedArticles = fullscreenSuggestions,
@@ -431,6 +441,8 @@ fun BurmaNewsApp(
                                     fontScale = uiState.readerFontScale,
                                     isFullscreen = true,
                                     showBackButton = true,
+                                    publisherCount = fullscreenCluster?.publisherCount ?: 1,
+                                    onOpenComparison = { viewModel.openComparisonForArticle(fullscreenArticle) },
                                     onSelectTheme = { viewModel.setReaderTheme(it) },
                                     onAdjustFontScale = { viewModel.adjustReaderFontScale(it) },
                                     onToggleFullscreen = { viewModel.setFullscreenReader(false) },
@@ -448,6 +460,45 @@ fun BurmaNewsApp(
                     }
                 }
             }
+        }
+
+        uiState.comparisonCluster?.let { cluster ->
+            SourceComparisonDialog(
+                cluster = cluster,
+                onReadInApp = { article ->
+                    viewModel.dismissComparisonSheet()
+                    viewModel.openArticle(article)
+                },
+                onDismiss = { viewModel.dismissComparisonSheet() }
+            )
+        }
+
+        if (uiState.showNotificationPrefsDialog) {
+            NotificationPreferencesDialog(
+                notificationsEnabled = uiState.notificationsEnabled,
+                breakingOnly = uiState.notificationBreakingOnly,
+                selectedSourceIds = uiState.notificationSourceIds,
+                selectedCategories = uiState.notificationCategories,
+                sources = uiState.sources,
+                onToggleEnabled = handleToggleNotifications,
+                onToggleBreakingOnly = { viewModel.setNotificationBreakingOnly(it) },
+                onToggleSource = { viewModel.toggleNotificationSource(it) },
+                onToggleCategory = { viewModel.toggleNotificationCategory(it) },
+                onResetFilters = { viewModel.resetNotificationFilters() },
+                onDismiss = { viewModel.dismissNotificationPrefsDialog() }
+            )
+        }
+
+        if (uiState.showCacheManagerDialog) {
+            CacheStorageDialog(
+                storageStats = uiState.storageStats,
+                isOfflineMode = uiState.isOfflineMode,
+                isSyncingOffline = uiState.isSyncingOffline,
+                onSyncNow = { viewModel.syncOfflineNow() },
+                onClearTemporaryCaches = { viewModel.clearTemporaryCaches() },
+                onClearAllBookmarks = { viewModel.clearAllBookmarks() },
+                onDismiss = { viewModel.dismissCacheManagerDialog() }
+            )
         }
 
         if (uiState.showAddSourceDialog) {

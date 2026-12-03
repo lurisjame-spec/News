@@ -19,25 +19,38 @@ class NewsNotificationHelper(private val context: Context) {
 
     companion object {
         const val CHANNEL_ID = "burma_news_updates"
+        const val BREAKING_CHANNEL_ID = "burma_news_breaking"
         const val EXTRA_ARTICLE_URL = "extra_article_url"
         private const val SUMMARY_NOTIFICATION_ID = 60301
+        private const val BREAKING_NOTIFICATION_ID = 60302
     }
 
     init {
-        createNotificationChannel()
+        createNotificationChannels()
     }
 
-    private fun createNotificationChannel() {
+    private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            val regularChannel = NotificationChannel(
                 CHANNEL_ID,
                 "သတင်းအသစ် အသိပေးချက်များ",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "ဝက်ဘ်ဆိုဒ်များမှ သတင်းအသစ်တင်တိုင်း ဖုန်းတွင် အသိပေးမည်"
             }
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(channel)
+
+            val breakingChannel = NotificationChannel(
+                BREAKING_CHANNEL_ID,
+                "အရေးကြီးနှင့် ထူးခြားသတင်းများ",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "သတင်းဌာနများစွာမှ တူညီဖော်ပြသော အရေးကြီးသတင်းများ"
+            }
+
+            manager.createNotificationChannel(regularChannel)
+            manager.createNotificationChannel(breakingChannel)
         }
     }
 
@@ -52,18 +65,30 @@ class NewsNotificationHelper(private val context: Context) {
         }
     }
 
-    fun notifyNewArticles(newArticles: List<NewsArticle>) {
+    fun notifyNewArticles(
+        newArticles: List<NewsArticle>,
+        isBreakingHighlight: Boolean = false
+    ) {
         if (newArticles.isEmpty() || !hasNotificationPermission()) return
 
-        val groupedBySite = newArticles.groupBy { it.sourceName }
-        val siteNames = groupedBySite.keys.joinToString(" • ")
-        val latest = newArticles.first()
+        val distinctByUrl = newArticles.distinctBy { it.articleUrl }
+        val groupedBySite = distinctByUrl.groupBy { it.sourceName }
+        val siteNames = groupedBySite.keys.take(3).joinToString(" • ")
+        val latest = distinctByUrl.first()
 
-        val titleText = if (groupedBySite.size == 1) {
-            "${latest.sourceName} မှ သတင်းအသစ် ${newArticles.size} ပုဒ်"
-        } else {
-            "သတင်းအသစ် ${newArticles.size} ပုဒ် • $siteNames"
+        val titleText = when {
+            isBreakingHighlight && groupedBySite.size > 1 ->
+                "⚡ အရေးကြီးသတင်း • သတင်းဌာန ${groupedBySite.size} ခု ($siteNames)"
+            isBreakingHighlight ->
+                "⚡ အရေးကြီးသတင်း • ${latest.sourceName}"
+            groupedBySite.size == 1 ->
+                "${latest.sourceName} မှ သတင်းအသစ် ${distinctByUrl.size} ပုဒ်"
+            else ->
+                "သတင်းအသစ် ${distinctByUrl.size} ပုဒ် • $siteNames"
         }
+
+        val notifId = if (isBreakingHighlight) BREAKING_NOTIFICATION_ID else SUMMARY_NOTIFICATION_ID
+        val channelId = if (isBreakingHighlight) BREAKING_CHANNEL_ID else CHANNEL_ID
 
         val tapIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -71,29 +96,33 @@ class NewsNotificationHelper(private val context: Context) {
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
-            SUMMARY_NOTIFICATION_ID,
+            notifId,
             tapIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val inboxStyle = NotificationCompat.InboxStyle()
             .setBigContentTitle(titleText)
-        newArticles.take(5).forEach { article ->
-            inboxStyle.addLine("${article.sourceName}: ${article.title}")
+        distinctByUrl.take(5).forEach { article ->
+            inboxStyle.addLine("${article.sourceName} (${article.category.burmeseLabel}): ${article.title}")
         }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(titleText)
             .setContentText("${latest.sourceName}: ${latest.title}")
             .setStyle(inboxStyle)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(
+                if (isBreakingHighlight) NotificationCompat.PRIORITY_HIGH
+                else NotificationCompat.PRIORITY_DEFAULT
+            )
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(pendingIntent)
             .build()
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(SUMMARY_NOTIFICATION_ID, notification)
+            NotificationManagerCompat.from(context).notify(notifId, notification)
         }
     }
 }

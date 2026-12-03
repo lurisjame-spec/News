@@ -46,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -159,6 +160,8 @@ fun ArticleReaderScreen(
     fontScale: Float,
     isFullscreen: Boolean,
     showBackButton: Boolean,
+    publisherCount: Int = 1,
+    onOpenComparison: (() -> Unit)? = null,
     onSelectTheme: (ReaderThemeMode) -> Unit,
     onAdjustFontScale: (Float) -> Unit,
     onToggleFullscreen: () -> Unit,
@@ -261,6 +264,18 @@ fun ArticleReaderScreen(
                             }
                         },
                         actions = {
+                            if (publisherCount > 1 && onOpenComparison != null) {
+                                IconButton(
+                                    onClick = onOpenComparison,
+                                    modifier = Modifier.testTag("reader_compare_sources_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CompareArrows,
+                                        contentDescription = "သတင်းဌာန $publisherCount ခု နှိုင်းယှဉ်ရန်",
+                                        tint = colors.accent
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = onToggleBookmark,
                                 modifier = Modifier.testTag("reader_bookmark_button")
