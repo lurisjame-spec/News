@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -167,13 +166,6 @@ fun NewsFeedScreen(
         uiState.sources.find { it.id == uiState.selectedSourceId }?.name
     }
     val isNightMode = uiState.readerThemeMode == ReaderThemeMode.NIGHT_MODE
-    val hasUnreadVisible by remember(visibleClusters, uiState.readArticleIds) {
-        derivedStateOf {
-            visibleClusters.any { cluster ->
-                cluster.primaryArticle.id !in uiState.readArticleIds
-            }
-        }
-    }
     val hasActiveSearchFilters = uiState.searchQuery.isNotBlank() ||
         uiState.selectedCategory != NewsCategory.ALL ||
         uiState.selectedSourceId != null ||
@@ -317,92 +309,6 @@ fun NewsFeedScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Editorial Category Strip (sticky text tabs with crimson underline bar)
-            if (!uiState.showSavedOnly) {
-                val visibleCategories = remember(uiState.categoryCounts) {
-                    NewsCategory.entries.filter { category ->
-                        category != NewsCategory.SPORTS || (uiState.categoryCounts[category] ?: 0) > 0
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    visibleCategories.forEach { category ->
-                        val selected = uiState.selectedCategory == category && uiState.selectedSourceId == null
-                        EditorialSectionTab(
-                            label = category.burmeseLabel,
-                            selected = selected,
-                            onClick = { onSelectCategory(category) },
-                            modifier = Modifier.testTag("feed_tab_${category.name.lowercase()}")
-                        )
-                    }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            }
-
-            // Slim View & Quick Utility Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                EditorialFilterTag(
-                    label = "အကြံပြု",
-                    selected = uiState.showSuggestedOnly && !uiState.showSavedOnly,
-                    onClick = onToggleSuggestedOnly,
-                    modifier = Modifier.testTag("filter_suggested_only_chip")
-                )
-
-                EditorialFilterTag(
-                    label = "မဖတ်ရသေး (${uiState.unreadCountInFeed})",
-                    selected = uiState.showUnreadOnly,
-                    onClick = onToggleUnreadOnly,
-                    modifier = Modifier.testTag("filter_unread_only_chip")
-                )
-
-                EditorialFilterTag(
-                    label = "သိမ်းပြီး (${uiState.savedArticles.size})",
-                    selected = uiState.showSavedOnly,
-                    onClick = onToggleSavedOnly,
-                    modifier = Modifier.testTag("filter_saved_only_chip")
-                )
-
-                AnimatedVisibility(visible = uiState.dataSaverEnabled) {
-                    EditorialFilterTag(
-                        label = "ဒေတာချွေတာ ×",
-                        selected = true,
-                        onClick = { onToggleDataSaver(false) },
-                        modifier = Modifier.testTag("filter_data_saver_chip")
-                    )
-                }
-
-                if (hasUnreadVisible) {
-                    Text(
-                        text = "အားလုံးဖတ်ပြီး",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable(onClick = onMarkAllRead)
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .testTag("mark_all_read_button")
-                    )
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
-
             // Expandable Search & Filter Drawer
             AnimatedVisibility(
                 visible = searchExpanded || uiState.searchQuery.isNotEmpty(),
@@ -769,43 +675,6 @@ fun NewsFeedScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun EditorialSectionTab(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) {
-                MaterialTheme.colorScheme.onSurface
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            maxLines = 1
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .width(28.dp)
-                .height(2.5.dp)
-                .background(
-                    if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-                )
-        )
     }
 }
 

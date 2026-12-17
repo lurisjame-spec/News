@@ -24,6 +24,7 @@ import com.example.ui.NewsViewModel
 import com.example.ui.components.CacheStorageDialog
 import com.example.ui.components.NotificationPreferencesDialog
 import com.example.ui.components.SourceComparisonDialog
+import com.example.ui.screens.ArticleReaderScreen
 import com.example.ui.screens.NewsFeedScreen
 import com.example.ui.theme.BurmaNewsTheme
 import kotlinx.coroutines.runBlocking
@@ -272,8 +273,7 @@ class BurmaNewsRobolectricTest {
     }
 
     @Test
-    fun `editorial category strip filters trigger category callback and startup repository skips login gate`() {
-        var clickedCategory: NewsCategory? = null
+    fun `top category and counter tabs are removed from main news feed`() {
         val a1 = sampleArticle("lead_1", "bbc_burmese", "BBC မြန်မာ", "အဓိကသတင်းခေါင်းစဉ်", NewsCategory.BURMA)
         val cluster = ArticleCluster("cluster_lead_1", a1, listOf(a1))
 
@@ -296,7 +296,7 @@ class BurmaNewsRobolectricTest {
                     selectedArticleId = null,
                     onOpenDrawer = {},
                     onSearchChange = {},
-                    onSelectCategory = { clickedCategory = it },
+                    onSelectCategory = {},
                     onSelectSourceFilter = {},
                     onSelectDateFilter = {},
                     onSelectSortOption = {},
@@ -317,9 +317,53 @@ class BurmaNewsRobolectricTest {
         }
 
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("feed_tab_politics").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("feed_tab_all").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("feed_tab_politics").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("filter_suggested_only_chip").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("filter_unread_only_chip").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("filter_saved_only_chip").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("mark_all_read_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("article_card_lead_1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `bottom pagination bar is removed from article reader screen`() {
+        val a1 = sampleArticle("read_1", "bbc_burmese", "BBC မြန်မာ", "သတင်းအပြည့်အစုံ ခေါင်းစဉ်")
+
+        composeTestRule.setContent {
+            BurmaNewsTheme {
+                ArticleReaderScreen(
+                    article = a1,
+                    suggestedArticles = emptyList(),
+                    isLoadingFullBody = false,
+                    isBookmarked = false,
+                    dataSaverEnabled = false,
+                    savedReadingProgress = 0.25f,
+                    hasPreviousArticle = true,
+                    hasNextArticle = true,
+                    readerThemeMode = com.example.model.ReaderThemeMode.READ_MODE,
+                    fontScale = 1.0f,
+                    isFullscreen = false,
+                    showBackButton = true,
+                    onSelectTheme = {},
+                    onAdjustFontScale = {},
+                    onToggleFullscreen = {},
+                    onToggleBookmark = {},
+                    onPreviousArticle = {},
+                    onNextArticle = {},
+                    onSelectSuggestedArticle = {},
+                    onSaveReadingProgress = { _, _ -> },
+                    onBack = {}
+                )
+            }
+        }
+
         composeTestRule.waitForIdle()
-        assertEquals(NewsCategory.POLITICS, clickedCategory)
+        composeTestRule.onNodeWithTag("reader_previous_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("reader_next_button").assertDoesNotExist()
+        composeTestRule.onNodeWithText("25% ဖတ်ပြီး").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("reader_article_body_list").assertIsDisplayed()
     }
 }
+
 

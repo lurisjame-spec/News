@@ -328,64 +328,6 @@ fun ArticleReaderScreen(
                         HorizontalDivider(color = colors.divider)
                     }
                 }
-            },
-            bottomBar = {
-                if (!isFullscreen) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(colors.surface)
-                    ) {
-                        HorizontalDivider(color = colors.divider)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            TextButton(
-                                onClick = onPreviousArticle,
-                                enabled = hasPreviousArticle,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("reader_previous_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.NavigateBefore,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "ယခင်",
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-
-                            ReaderProgressLabel(
-                                listState = activeListState,
-                                accentColor = colors.accent
-                            )
-
-                            TextButton(
-                                onClick = onNextArticle,
-                                enabled = hasNextArticle,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("reader_next_button")
-                            ) {
-                                Text(
-                                    text = "နောက်တစ်ပုဒ်",
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.NavigateNext,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
             }
         ) { innerPadding ->
             Box(
@@ -1023,24 +965,6 @@ private fun ReaderTopProgressBar(
             trackColor = trackColor
         )
     }
-}
-
-@Composable
-private fun ReaderProgressLabel(
-    listState: LazyListState?,
-    accentColor: Color
-) {
-    val percent by remember(listState) {
-        derivedStateOf {
-            val progress = listState?.let { computeLazyListProgress(it) } ?: 0f
-            (progress * 100f).roundToInt()
-        }
-    }
-    Text(
-        text = "$percent% ဖတ်ပြီး",
-        style = MaterialTheme.typography.labelMedium,
-        color = accentColor
-    )
 }
 
 private tailrec fun Context.findActivity(): Activity? {
