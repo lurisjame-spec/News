@@ -23,64 +23,86 @@ val UbuntuMyanmarFamily = FontFamily(
 )
 
 val AppTypography = Typography(
+    displaySmall = TextStyle(
+        fontFamily = UbuntuMyanmarFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 33.sp,
+        letterSpacing = (-0.3).sp
+    ),
     headlineLarge = TextStyle(
         fontFamily = UbuntuFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 36.sp
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.2).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = UbuntuMyanmarFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 32.sp
+        fontSize = 21.sp,
+        lineHeight = 30.sp
     ),
     headlineSmall = TextStyle(
         fontFamily = UbuntuMyanmarFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
-        lineHeight = 29.sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 27.sp
     ),
     titleLarge = TextStyle(
         fontFamily = UbuntuMyanmarFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 27.sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 17.sp,
+        lineHeight = 25.sp
     ),
     titleMedium = TextStyle(
         fontFamily = UbuntuMyanmarFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 25.sp
+        fontSize = 15.5.sp,
+        lineHeight = 24.sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = UbuntuMyanmarFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 21.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = UbuntuMyanmarFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
-        lineHeight = 28.sp
+        lineHeight = 29.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = UbuntuMyanmarFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 23.sp
+        lineHeight = 22.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = UbuntuMyanmarFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.5.sp,
+        lineHeight = 19.sp
     ),
     labelLarge = TextStyle(
         fontFamily = UbuntuMyanmarFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = UbuntuFamily,
+        fontFamily = UbuntuMyanmarFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
-        lineHeight = 18.sp
+        lineHeight = 17.sp,
+        letterSpacing = 0.2.sp
     ),
     labelSmall = TextStyle(
         fontFamily = UbuntuFamily,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 11.sp,
-        lineHeight = 16.sp
+        lineHeight = 15.sp,
+        letterSpacing = 0.3.sp
     )
 )

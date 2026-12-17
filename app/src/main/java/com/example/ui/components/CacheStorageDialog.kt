@@ -1,14 +1,18 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
@@ -53,14 +57,16 @@ fun CacheStorageDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
+                .heightIn(max = 600.dp)
                 .testTag("cache_storage_dialog"),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -71,7 +77,8 @@ fun CacheStorageDialog(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Storage,
@@ -89,41 +96,36 @@ fun CacheStorageDialog(
                     }
                 }
 
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        StatRow(
-                            label = "Cache သိမ်းဆည်းထားသော သတင်း",
-                            value = "${storageStats.feedArticleCount} ပုဒ်"
-                        )
-                        StatRow(
-                            label = "အော့ဖ်လိုင်း Bookmark သတင်း",
-                            value = "${storageStats.savedArticleCount} ပုဒ်"
-                        )
-                        StatRow(
-                            label = "စုစုပေါင်း ဖုန်းနေရာအသုံးပြုမှု",
-                            value = formatBytes(storageStats.totalCacheBytes)
-                        )
-                        StatRow(
-                            label = "ကွန်ရက်အခြေအနေ",
-                            value = if (isOfflineMode) "အော့ဖ်လိုင်း (ချိတ်ဆက်မှုစောင့်နေ)" else "အွန်လိုင်း ချိတ်ဆက်ထားသည်"
-                        )
-                    }
+                    StatRow(
+                        label = "Cache သိမ်းဆည်းထားသော သတင်း",
+                        value = "${storageStats.feedArticleCount} ပုဒ်"
+                    )
+                    StatRow(
+                        label = "အော့ဖ်လိုင်း Bookmark သတင်း",
+                        value = "${storageStats.savedArticleCount} ပုဒ်"
+                    )
+                    StatRow(
+                        label = "စုစုပေါင်း ဖုန်းနေရာအသုံးပြုမှု",
+                        value = formatBytes(storageStats.totalCacheBytes)
+                    )
+                    StatRow(
+                        label = "ကွန်ရက်အခြေအနေ",
+                        value = if (isOfflineMode) "အော့ဖ်လိုင်း (ချိတ်ဆက်မှုစောင့်နေ)" else "အွန်လိုင်း ချိတ်ဆက်ထားသည်"
+                    )
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                 Button(
                     onClick = onSyncNow,
                     enabled = !isSyncingOffline,
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("storage_sync_now_button")
@@ -147,6 +149,7 @@ fun CacheStorageDialog(
 
                 OutlinedButton(
                     onClick = onClearTemporaryCaches,
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("storage_clear_temp_cache_button")
@@ -202,7 +205,8 @@ private fun StatRow(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
         )
         Text(
             text = value,

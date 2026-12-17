@@ -111,6 +111,7 @@ data class NewsUiState(
     val showNotificationPrefsDialog: Boolean = false,
     val showCacheManagerDialog: Boolean = false,
     val storageStats: StorageStats = StorageStats(),
+    val pendingNewArticlesCount: Int = 0,
     val statusBanner: String? = null
 ) {
     val visibleArticles: List<NewsArticle>
@@ -1092,16 +1093,38 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     .sortedByDescending { it.publishedEpochMillis }
 
                 val existingMap = _uiState.value.articles.associateBy { it.articleUrl }
+                val htmlSourceIds = activeSources.filter { it.isHtmlWebsite }.map { it.id }.toSet()
 
                 val mergedArticles = if (fetchedRecent.isNotEmpty()) {
                     fetchedRecent.map { fresh ->
                         val existing = existingMap[fresh.articleUrl]
-                        if (existing != null && existing.content.length > fresh.content.length) {
-                            fresh.copy(content = existing.content)
+                        if (existing != null) {
+                            val stableEpoch = if (
+                                fresh.sourceId in htmlSourceIds ||
+                                (fresh.publishedEpochMillis > existing.publishedEpochMillis &&
+                                    (fresh.publishedEpochMillis - existing.publishedEpochMillis) < 3_600_000L)
+                            ) {
+                                existing.publishedEpochMillis
+                            } else {
+                                fresh.publishedEpochMillis
+                            }
+                            val stableLabel = if (stableEpoch == existing.publishedEpochMillis) {
+                                existing.publishedLabel
+                            } else {
+                                fresh.publishedLabel
+                            }
+                            fresh.copy(
+                                content = if (existing.content.length > fresh.content.length) existing.content else fresh.content,
+                                publishedEpochMillis = stableEpoch,
+                                publishedLabel = stableLabel
+                            )
                         } else {
                             fresh
                         }
-                    }
+                    }.sortedWith(
+                        compareByDescending<NewsArticle> { it.publishedEpochMillis }
+                            .thenBy { it.id }
+                    )
                 } else {
                     _uiState.value.articles
                         .filter { it.sourceId in activeSourceIds && it.publishedEpochMillis >= cutoffMillis }
@@ -1132,6 +1155,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
                 val updatedTime = formatCurrentMyanmarTime()
                 var bannerMessage = _uiState.value.statusBanner
+                var newlyAddedCount = 0
 
                 if (fetchedRecent.isNotEmpty()) {
                     if (knownArticleUrls.isEmpty()) {
@@ -1142,6 +1166,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         val newlyAdded = fetchedRecent.filter { it.articleUrl !in knownArticleUrls }
                         if (newlyAdded.isNotEmpty()) {
+                            newlyAddedCount = newlyAdded.size
                             knownArticleUrls = (fetchedRecent.map { it.articleUrl } + knownArticleUrls)
                                 .distinct()
                                 .take(1500)
@@ -1211,6 +1236,7 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
                             FeedStatus.Ready
                         },
                         isRefreshing = false,
+                        pendingNewArticlesCount = if (isAutoUpdate && newlyAddedCount > 0) newlyAddedCount else 0,
                         lastUpdatedLabel = if (fetchedRecent.isNotEmpty()) updatedTime else state.lastUpdatedLabel,
                         statusBanner = bannerMessage
                     )
@@ -1575,6 +1601,12 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissBanner() {
         _uiState.update { it.copy(statusBanner = null) }
+    }
+
+    fun clearPendingNewArticlesCount() {
+        if (_uiState.value.pendingNewArticlesCount > 0) {
+            _uiState.update { it.copy(pendingNewArticlesCount = 0) }
+        }
     }
 
     private fun isDeviceOnline(): Boolean {

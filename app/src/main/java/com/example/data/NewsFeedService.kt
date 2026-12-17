@@ -421,7 +421,7 @@ class NewsFeedService(context: Context) {
                 val effectiveEpoch = if (extractedEpoch > 0L) {
                     extractedEpoch
                 } else {
-                    nowMillis - (candidates.size * 15L * 60_000L)
+                    nowMillis - (60L * 60_000L) - (candidates.size * 20L * 60_000L)
                 }
 
                 val resolvedCategory = NewsClusterEngine.classifyCategory(

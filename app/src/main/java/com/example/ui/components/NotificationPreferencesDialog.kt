@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -59,9 +60,9 @@ fun NotificationPreferencesDialog(
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 640.dp)
                 .testTag("notification_prefs_dialog"),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(
                 modifier = Modifier
@@ -95,7 +96,7 @@ fun NotificationPreferencesDialog(
                     }
                 }
 
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                 Column(
                     modifier = Modifier
@@ -152,7 +153,7 @@ fun NotificationPreferencesDialog(
                         )
                     }
 
-                    HorizontalDivider()
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -169,6 +170,7 @@ fun NotificationPreferencesDialog(
                                     selected = category in selectedCategories,
                                     enabled = notificationsEnabled,
                                     onClick = { onToggleCategory(category) },
+                                    shape = RoundedCornerShape(4.dp),
                                     label = { Text(category.burmeseLabel, style = MaterialTheme.typography.labelSmall) },
                                     modifier = Modifier.testTag("notif_cat_${category.name.lowercase()}")
                                 )
@@ -191,6 +193,7 @@ fun NotificationPreferencesDialog(
                                     selected = source.id in selectedSourceIds,
                                     enabled = notificationsEnabled,
                                     onClick = { onToggleSource(source.id) },
+                                    shape = RoundedCornerShape(4.dp),
                                     label = { Text(source.name, style = MaterialTheme.typography.labelSmall) },
                                     modifier = Modifier.testTag("notif_source_${source.id}")
                                 )
@@ -199,7 +202,7 @@ fun NotificationPreferencesDialog(
                     }
                 }
 
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -214,6 +217,7 @@ fun NotificationPreferencesDialog(
                     }
                     Button(
                         onClick = onDismiss,
+                        shape = RoundedCornerShape(6.dp),
                         modifier = Modifier.testTag("notif_done_button")
                     ) {
                         Text("သိမ်းဆည်းမည်")

@@ -1,10 +1,6 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,22 +21,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Policy
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,11 +59,6 @@ fun AnimatedLoginScreen(
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
-    var visible by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        visible = true
-    }
 
     Box(
         modifier = modifier
@@ -85,178 +73,153 @@ fun AnimatedLoginScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 440.dp),
+                .widthIn(max = 420.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            AnimatedVisibility(
-                visible = visible,
-                enter = fadeIn() + slideInVertically(
-                    initialOffsetY = { -32 },
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.burma_news_app_icon_1796212149329),
+                    contentDescription = "Burma News logo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
+                Text(
+                    text = "Burma News",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "မြန်မာသတင်းစုံ • Developer: YoDa (603)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.burma_news_app_icon_1796212149329),
-                        contentDescription = "Burma News logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(84.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                    )
                     Text(
-                        text = "Burma News • မြန်မာသတင်းစုံ",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center
+                        text = "စာဖတ်သူ အမည်သတ်မှတ်ရန်",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = "မြန်မာဘာသာ သတင်းဌာနများကို ရှင်းလင်းမြန်ဆန်စွာ ဖတ်ရှုပါ",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                    AssistChip(
-                        onClick = onOpenPolicy,
-                        label = { Text("Developer: YoDa (603)") },
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {
+                            name = it
+                            errorText = null
+                        },
+                        label = { Text("သင့်အမည်") },
+                        placeholder = { Text("ဥပမာ - မောင်မောင်") },
                         leadingIcon = {
+                            Icon(imageVector = Icons.Default.Person, contentDescription = null)
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("login_name_input")
+                    )
+
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = {
+                            email = it
+                            errorText = null
+                        },
+                        label = { Text("အီးမေးလ် (မထည့်လည်းရသည်)") },
+                        placeholder = { Text("reader@example.com") },
+                        leadingIcon = {
+                            Icon(imageVector = Icons.Default.Email, contentDescription = null)
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("login_email_input")
+                    )
+
+                    if (errorText != null) {
+                        Text(
+                            text = errorText.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            if (name.trim().length < 2) {
+                                errorText = "စာဖတ်သူအမည် အနည်းဆုံး စာလုံး ၂ လုံး ထည့်သွင်းပါ။"
+                            } else {
+                                onSignIn(name, email)
+                            }
+                        },
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("login_submit_button")
+                    ) {
+                        Text(
+                            text = "ဝင်ရောက်ဖတ်ရှုမည်",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onContinueGuest,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("login_guest_button")
+                    ) {
+                        Text("တိုက်ရိုက် ဆက်ဖတ်မည်")
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        TextButton(
+                            onClick = onOpenPolicy,
+                            modifier = Modifier.testTag("login_policy_button")
+                        ) {
                             Icon(
-                                imageVector = Icons.Default.Code,
+                                imageVector = Icons.Default.Policy,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
-                        }
-                    )
-                }
-            }
-
-            AnimatedVisibility(
-                visible = visible,
-                enter = fadeIn() + slideInVertically(
-                    initialOffsetY = { 48 },
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessLow
-                    )
-                )
-            ) {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(22.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text(
-                            text = "စာဖတ်သူ ဝင်ရောက်ရန်",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-
-                        OutlinedTextField(
-                            value = name,
-                            onValueChange = {
-                                name = it
-                                errorText = null
-                            },
-                            label = { Text("သင့်အမည်") },
-                            placeholder = { Text("ဥပမာ - မောင်မောင်") },
-                            leadingIcon = {
-                                Icon(imageVector = Icons.Default.Person, contentDescription = null)
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("login_name_input")
-                        )
-
-                        OutlinedTextField(
-                            value = email,
-                            onValueChange = {
-                                email = it
-                                errorText = null
-                            },
-                            label = { Text("အီးမေးလ် (မထည့်လည်းရသည်)") },
-                            placeholder = { Text("reader@example.com") },
-                            leadingIcon = {
-                                Icon(imageVector = Icons.Default.Email, contentDescription = null)
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("login_email_input")
-                        )
-
-                        if (errorText != null) {
-                            Text(
-                                text = errorText.orEmpty(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                if (name.trim().length < 2) {
-                                    errorText = "စာဖတ်သူအမည် အနည်းဆုံး စာလုံး ၂ လုံး ထည့်သွင်းပါ။"
-                                } else {
-                                    onSignIn(name, email)
-                                }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("login_submit_button")
-                        ) {
-                            Text(
-                                text = "ဝင်ရောက်ဖတ်ရှုမည်",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = onContinueGuest,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("login_guest_button")
-                        ) {
-                            Text("ဧည့်သည်အဖြစ် ဆက်ဖတ်မည်")
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            TextButton(
-                                onClick = onOpenPolicy,
-                                modifier = Modifier.testTag("login_policy_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Policy,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.size(6.dp))
-                                Text("မူဝါဒနှင့် ဝက်ဘ်ဆိုဒ် ခရက်ဒစ်များ")
-                            }
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text("မူဝါဒနှင့် ဝက်ဘ်ဆိုဒ် ခရက်ဒစ်များ")
                         }
                     }
                 }

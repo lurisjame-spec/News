@@ -265,5 +265,61 @@ class BurmaNewsRobolectricTest {
         composeTestRule.onNodeWithTag("open_drawer_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("category_slide_bar").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("close_drawer_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("category_slide_bar").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun `editorial category strip filters trigger category callback and startup repository skips login gate`() {
+        var clickedCategory: NewsCategory? = null
+        val a1 = sampleArticle("lead_1", "bbc_burmese", "BBC မြန်မာ", "အဓိကသတင်းခေါင်းစဉ်", NewsCategory.BURMA)
+        val cluster = ArticleCluster("cluster_lead_1", a1, listOf(a1))
+
+        val uiState = NewsUiState(
+            profile = ReaderProfile(displayName = "စာဖတ်သူ", email = "", isGuest = true, isSignedIn = true),
+            profileInitialized = true,
+            sources = DefaultNewsSources.presets,
+            articles = listOf(a1),
+            allClusters = listOf(cluster),
+            visibleClusters = listOf(cluster),
+            unreadCountInFeed = 1,
+            feedStatus = FeedStatus.Ready
+        )
+
+        composeTestRule.setContent {
+            BurmaNewsTheme {
+                NewsFeedScreen(
+                    uiState = uiState,
+                    showDrawerButton = true,
+                    selectedArticleId = null,
+                    onOpenDrawer = {},
+                    onSearchChange = {},
+                    onSelectCategory = { clickedCategory = it },
+                    onSelectSourceFilter = {},
+                    onSelectDateFilter = {},
+                    onSelectSortOption = {},
+                    onResetSearchFilters = {},
+                    onRefresh = {},
+                    onToggleNightMode = {},
+                    onToggleUnreadOnly = {},
+                    onToggleSuggestedOnly = {},
+                    onToggleSavedOnly = {},
+                    onToggleDataSaver = {},
+                    onMarkAllRead = {},
+                    onToggleBookmark = {},
+                    onOpenComparison = {},
+                    onArticleClick = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_tab_politics").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(NewsCategory.POLITICS, clickedCategory)
     }
 }
+

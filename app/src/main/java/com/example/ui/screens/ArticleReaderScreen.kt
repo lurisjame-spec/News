@@ -14,7 +14,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +33,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -51,14 +52,12 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.Recommend
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextDecrease
 import androidx.compose.material.icons.filled.TextIncrease
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -99,13 +99,14 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.model.NewsArticle
 import com.example.model.ReaderThemeMode
-import com.example.ui.theme.BurmaTeal
+import com.example.ui.theme.EditorialCrimson
+import com.example.ui.theme.EditorialCrimsonLight
 import com.example.ui.theme.UbuntuDarkBackground
+import com.example.ui.theme.UbuntuDarkOutline
 import com.example.ui.theme.UbuntuDarkSurface
 import com.example.ui.theme.UbuntuDarkText
 import com.example.ui.theme.UbuntuDarkTextSecondary
 import com.example.ui.theme.UbuntuMyanmarFamily
-import com.example.ui.theme.UbuntuOrangeDark
 import com.example.ui.theme.WarmPaperBackground
 import com.example.ui.theme.WarmPaperInk
 import com.example.ui.theme.WarmPaperSecondary
@@ -121,7 +122,8 @@ private data class MaterialReaderColors(
     val title: Color,
     val body: Color,
     val muted: Color,
-    val accent: Color
+    val accent: Color,
+    val divider: Color
 )
 
 private fun readerColorsFor(mode: ReaderThemeMode): MaterialReaderColors {
@@ -132,7 +134,8 @@ private fun readerColorsFor(mode: ReaderThemeMode): MaterialReaderColors {
             title = WarmPaperInk,
             body = WarmPaperInk,
             muted = WarmPaperSecondary,
-            accent = BurmaTeal
+            accent = EditorialCrimson,
+            divider = Color(0xFFE5DDD0)
         )
         ReaderThemeMode.NIGHT_MODE -> MaterialReaderColors(
             background = UbuntuDarkBackground,
@@ -140,7 +143,8 @@ private fun readerColorsFor(mode: ReaderThemeMode): MaterialReaderColors {
             title = UbuntuDarkText,
             body = UbuntuDarkText,
             muted = UbuntuDarkTextSecondary,
-            accent = UbuntuOrangeDark
+            accent = EditorialCrimsonLight,
+            divider = UbuntuDarkOutline
         )
     }
 }
@@ -227,112 +231,117 @@ fun ArticleReaderScreen(
             containerColor = colors.background,
             topBar = {
                 if (!isFullscreen) {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = colors.surface,
-                            titleContentColor = colors.title,
-                            navigationIconContentColor = colors.title,
-                            actionIconContentColor = colors.title
-                        ),
-                        navigationIcon = {
-                            if (showBackButton) {
-                                IconButton(
-                                    onClick = onBack,
-                                    modifier = Modifier.testTag("reader_back_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "သတင်းစာရင်းသို့ ပြန်သွားရန်"
-                                    )
-                                }
-                            }
-                        },
-                        title = {
-                            Column {
-                                Text(
-                                    text = article.sourceName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${article.category.burmeseLabel} • ${article.publishedLabel}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.muted,
-                                    maxLines = 1
-                                )
-                            }
-                        },
-                        actions = {
-                            if (publisherCount > 1 && onOpenComparison != null) {
-                                IconButton(
-                                    onClick = onOpenComparison,
-                                    modifier = Modifier.testTag("reader_compare_sources_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CompareArrows,
-                                        contentDescription = "သတင်းဌာန $publisherCount ခု နှိုင်းယှဉ်ရန်",
-                                        tint = colors.accent
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = onToggleBookmark,
-                                modifier = Modifier.testTag("reader_bookmark_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (isBookmarked) {
-                                        Icons.Default.Bookmark
-                                    } else {
-                                        Icons.Default.BookmarkBorder
-                                    },
-                                    contentDescription = if (isBookmarked) "သိမ်းထားမှုဖြုတ်ရန်" else "သိမ်းဆည်းရန်",
-                                    tint = if (isBookmarked) colors.accent else colors.title
-                                )
-                            }
-                            IconButton(
-                                onClick = onToggleFullscreen,
-                                modifier = Modifier.testTag("reader_fullscreen_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Fullscreen,
-                                    contentDescription = "မျက်နှာပြင်အပြည့် ဖတ်ရန်",
-                                    tint = colors.accent
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, article.title)
-                                        putExtra(Intent.EXTRA_TEXT, "${article.title}\n\n$fullBodyText\n\n${article.articleUrl}")
+                    Column(modifier = Modifier.background(colors.surface)) {
+                        TopAppBar(
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = colors.surface,
+                                titleContentColor = colors.title,
+                                navigationIconContentColor = colors.title,
+                                actionIconContentColor = colors.title
+                            ),
+                            navigationIcon = {
+                                if (showBackButton) {
+                                    IconButton(
+                                        onClick = onBack,
+                                        modifier = Modifier.testTag("reader_back_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = "သတင်းစာရင်းသို့ ပြန်သွားရန်"
+                                        )
                                     }
-                                    context.startActivity(Intent.createChooser(shareIntent, "သတင်းမျှဝေရန်"))
-                                },
-                                modifier = Modifier.testTag("reader_share_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Share,
-                                    contentDescription = "မျှဝေရန်"
-                                )
+                                }
+                            },
+                            title = {
+                                Column {
+                                    Text(
+                                        text = article.sourceName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.accent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${article.category.burmeseLabel} • ${article.publishedLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.muted,
+                                        maxLines = 1
+                                    )
+                                }
+                            },
+                            actions = {
+                                if (publisherCount > 1 && onOpenComparison != null) {
+                                    IconButton(
+                                        onClick = onOpenComparison,
+                                        modifier = Modifier.testTag("reader_compare_sources_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CompareArrows,
+                                            contentDescription = "သတင်းဌာန $publisherCount ခု နှိုင်းယှဉ်ရန်",
+                                            tint = colors.accent
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = onToggleBookmark,
+                                    modifier = Modifier.testTag("reader_bookmark_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isBookmarked) {
+                                            Icons.Default.Bookmark
+                                        } else {
+                                            Icons.Default.BookmarkBorder
+                                        },
+                                        contentDescription = if (isBookmarked) "သိမ်းထားမှုဖြုတ်ရန်" else "သိမ်းဆည်းရန်",
+                                        tint = if (isBookmarked) colors.accent else colors.title
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onToggleFullscreen,
+                                    modifier = Modifier.testTag("reader_fullscreen_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Fullscreen,
+                                        contentDescription = "မျက်နှာပြင်အပြည့် ဖတ်ရန်",
+                                        tint = colors.title
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, article.title)
+                                            putExtra(Intent.EXTRA_TEXT, "${article.title}\n\n$fullBodyText\n\n${article.articleUrl}")
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "သတင်းမျှဝေရန်"))
+                                    },
+                                    modifier = Modifier.testTag("reader_share_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = "မျှဝေရန်"
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                        HorizontalDivider(color = colors.divider)
+                    }
                 }
             },
             bottomBar = {
                 if (!isFullscreen) {
-                    Surface(
-                        color = colors.surface,
-                        tonalElevation = 3.dp,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.fillMaxWidth()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.surface)
                     ) {
+                        HorizontalDivider(color = colors.divider)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -445,8 +454,8 @@ fun ArticleReaderScreen(
             Surface(
                 shape = RoundedCornerShape(50),
                 color = colors.surface,
-                tonalElevation = 6.dp,
-                shadowElevation = 6.dp
+                border = BorderStroke(1.dp, colors.divider),
+                shadowElevation = 4.dp
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -582,14 +591,12 @@ private fun ArticleScrollableBody(
         onListStateReady(listState)
     }
 
-    // Cancel auto-restore immediately once user touches/scrolls so downward swipes are never interrupted
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) {
             initialRestoreDone = true
         }
     }
 
-    // Restore saved reading position ONCE on initial open when still at top
     LaunchedEffect(article.id, paragraphs.size) {
         if (!initialRestoreDone &&
             paragraphs.size > 1 &&
@@ -640,54 +647,43 @@ private fun ArticleScrollableBody(
         contentPadding = PaddingValues(
             start = 18.dp,
             end = 18.dp,
-            top = if (isFullscreen) 18.dp else 12.dp,
+            top = if (isFullscreen) 18.dp else 10.dp,
             bottom = if (isFullscreen) 96.dp else 36.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (!isFullscreen) {
             item(key = "reader_controls", contentType = "controls") {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.surface,
-                    tonalElevation = 1.dp,
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 760.dp)
+                        .widthIn(max = 740.dp)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
+                            ReaderModePill(
+                                label = "စာဖတ်မုဒ်",
                                 selected = readerThemeMode == ReaderThemeMode.READ_MODE,
+                                accentColor = colors.accent,
+                                mutedColor = colors.muted,
+                                dividerColor = colors.divider,
                                 onClick = { onSelectTheme(ReaderThemeMode.READ_MODE) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.MenuBook,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text("စာဖတ်မုဒ်") },
                                 modifier = Modifier.testTag("reader_theme_read_mode")
                             )
-                            FilterChip(
+                            ReaderModePill(
+                                label = "ညမုဒ်",
                                 selected = readerThemeMode == ReaderThemeMode.NIGHT_MODE,
+                                accentColor = colors.accent,
+                                mutedColor = colors.muted,
+                                dividerColor = colors.divider,
                                 onClick = { onSelectTheme(ReaderThemeMode.NIGHT_MODE) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.DarkMode,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text("ညမုဒ်") },
                                 modifier = Modifier.testTag("reader_theme_night_mode")
                             )
                         }
@@ -722,6 +718,7 @@ private fun ArticleScrollableBody(
                             }
                         }
                     }
+                    HorizontalDivider(color = colors.divider)
                 }
             }
         }
@@ -742,9 +739,9 @@ private fun ArticleScrollableBody(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 760.dp)
+                        .widthIn(max = 740.dp)
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .background(colors.surface)
                 )
             }
@@ -755,7 +752,7 @@ private fun ArticleScrollableBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 740.dp)
-                    .padding(top = 4.dp, bottom = 6.dp),
+                    .padding(top = 2.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -763,22 +760,20 @@ private fun ArticleScrollableBody(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = colors.accent.copy(alpha = 0.14f)
-                    ) {
-                        Text(
-                            text = buildString {
-                                append(article.sourceName)
-                                if (!article.author.isNullOrBlank()) {
-                                    append(" • ${article.author}")
-                                }
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.accent,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
+                    Text(
+                        text = buildString {
+                            append(article.sourceName)
+                            if (!article.author.isNullOrBlank()) {
+                                append(" • ${article.author}")
+                            }
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     Text(
                         text = article.publishedLabel,
                         style = MaterialTheme.typography.labelSmall,
@@ -798,8 +793,7 @@ private fun ArticleScrollableBody(
                 )
 
                 HorizontalDivider(
-                    modifier = Modifier.padding(top = 4.dp),
-                    color = colors.accent.copy(alpha = 0.28f),
+                    color = colors.accent.copy(alpha = 0.35f),
                     thickness = 1.5.dp
                 )
             }
@@ -821,7 +815,6 @@ private fun ArticleScrollableBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 740.dp)
-                    .padding(horizontal = 2.dp, vertical = 2.dp)
             )
         }
 
@@ -855,79 +848,55 @@ private fun ArticleScrollableBody(
                     .fillMaxWidth()
                     .widthIn(max = 740.dp)
                     .padding(top = 8.dp),
-                color = colors.muted.copy(alpha = 0.25f)
+                color = colors.divider
             )
         }
 
         if (suggestedArticles.isNotEmpty()) {
             item(key = "reader_suggestions_header", contentType = "suggestions_header") {
-                Row(
+                Text(
+                    text = "ဆက်စပ် အကြံပြုသတင်းများ",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.title,
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 740.dp)
-                        .padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Recommend,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "သင့်အတွက် အကြံပြုသတင်းများ",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.title
-                    )
-                }
+                        .padding(top = 4.dp)
+                )
             }
 
             items(
                 items = suggestedArticles,
                 key = { "suggest_${it.id}" },
-                contentType = { "suggestion_card" }
+                contentType = { "suggestion_row" }
             ) { suggested ->
-                Surface(
-                    onClick = { onSelectSuggestedArticle(suggested) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.surface,
-                    tonalElevation = 1.dp,
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 740.dp)
+                        .clickable { onSelectSuggestedArticle(suggested) }
                         .testTag("suggested_article_${suggested.id}")
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = suggested.sourceName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.accent
-                                )
-                                Text(
-                                    text = "• ${suggested.publishedLabel}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.muted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Text(
+                                text = "${suggested.sourceName} • ${suggested.publishedLabel}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Text(
                                 text = suggested.title,
                                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -945,6 +914,7 @@ private fun ArticleScrollableBody(
                             val thumbRequest = remember(suggested.imageUrl) {
                                 ImageRequest.Builder(context)
                                     .data(suggested.imageUrl)
+                                    .size(192, 144)
                                     .diskCachePolicy(CachePolicy.ENABLED)
                                     .networkCachePolicy(CachePolicy.ENABLED)
                                     .crossfade(false)
@@ -955,22 +925,56 @@ private fun ArticleScrollableBody(
                                 contentDescription = suggested.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.background)
+                                    .size(width = 72.dp, height = 54.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(colors.surface)
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = "ဖတ်ရှုရန်",
                                 tint = colors.accent,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
+                    HorizontalDivider(color = colors.divider)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReaderModePill(
+    label: String,
+    selected: Boolean,
+    accentColor: Color,
+    mutedColor: Color,
+    dividerColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (selected) accentColor.copy(alpha = 0.12f) else Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (selected) accentColor else dividerColor,
+                shape = RoundedCornerShape(4.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) accentColor else mutedColor
+        )
     }
 }
 
@@ -1014,7 +1018,7 @@ private fun ReaderTopProgressBar(
             progress = { progress },
             modifier = modifier
                 .fillMaxWidth()
-                .height(3.dp),
+                .height(2.dp),
             color = accentColor,
             trackColor = trackColor
         )

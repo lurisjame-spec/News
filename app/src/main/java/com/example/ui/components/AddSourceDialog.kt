@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -7,12 +8,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
@@ -27,8 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.model.NewsCategory
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -47,23 +54,35 @@ fun AddSourceDialog(
         NewsCategory.entries.filter { it != NewsCategory.ALL }
     }
 
-    Dialog(onDismissRequest = { if (!isLoading) onDismiss() }) {
+    Dialog(
+        onDismissRequest = { if (!isLoading) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 6.dp
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 640.dp),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
                     text = "သတင်းဝက်ဘ်ဆိုဒ် အသစ်ထည့်ရန်",
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
                 Text(
                     text = "RSS ပါသော ဆိုဒ်များအပြင် RSS မရှိသော သတင်းဝက်ဘ်ဆိုဒ်များ (ဥပမာ - elevenmyanmar.com) ကိုပါ တိုက်ရိုက်ထည့်သွင်းနိုင်ပါသည်။",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
@@ -74,7 +93,7 @@ fun AddSourceDialog(
                     placeholder = { Text("https://elevenmyanmar.com/") },
                     singleLine = true,
                     enabled = !isLoading,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("add_source_url_input")
@@ -87,7 +106,7 @@ fun AddSourceDialog(
                     placeholder = { Text("ဥပမာ - Eleven Myanmar") },
                     singleLine = true,
                     enabled = !isLoading,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("add_source_name_input")
@@ -100,14 +119,15 @@ fun AddSourceDialog(
                 )
 
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     selectableCategories.forEach { category ->
                         FilterChip(
                             selected = selectedCategory == category,
                             onClick = { if (!isLoading) selectedCategory = category },
-                            label = { Text(category.burmeseLabel) },
+                            shape = RoundedCornerShape(4.dp),
+                            label = { Text(category.burmeseLabel, style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier.testTag("add_source_cat_${category.name.lowercase()}")
                         )
                     }
@@ -121,7 +141,7 @@ fun AddSourceDialog(
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     val quickSites = listOf(
                         Triple("Eleven Myanmar", "https://elevenmyanmar.com/", NewsCategory.BURMA),
@@ -137,7 +157,8 @@ fun AddSourceDialog(
                                     selectedCategory = qCat
                                 }
                             },
-                            label = { Text("+ $qName") }
+                            shape = RoundedCornerShape(4.dp),
+                            label = { Text("+ $qName", style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
@@ -150,7 +171,7 @@ fun AddSourceDialog(
                     )
                 }
 
-                Spacer(modifier = Modifier.size(2.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -163,10 +184,11 @@ fun AddSourceDialog(
                     ) {
                         Text("မလုပ်တော့ပါ")
                     }
+                    Spacer(modifier = Modifier.size(6.dp))
                     Button(
                         onClick = { onAddWebsite(websiteUrl, websiteName, selectedCategory) },
                         enabled = !isLoading,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(6.dp),
                         modifier = Modifier.testTag("confirm_add_source_button")
                     ) {
                         if (isLoading) {

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -200,12 +201,20 @@ fun BurmaNewsApp(
                         lastRenderedArticle = selectedArticle
                     }
 
+                    LaunchedEffect(Unit) {
+                        drawerState.snapTo(DrawerValue.Closed)
+                    }
+
+                    BackHandler(enabled = drawerState.isOpen) {
+                        scope.launch { drawerState.close() }
+                    }
+
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // Sidebar always starts closed by default across all screen widths;
-                        // users open it intentionally via the menu button or edge swipe.
+                        // Sidebar always starts closed on launch and only opens via Menu button;
+                        // gesturesEnabled is true only while open so users can swipe it shut.
                         ModalNavigationDrawer(
                             drawerState = drawerState,
-                            gesturesEnabled = selectedArticle == null,
+                            gesturesEnabled = drawerState.isOpen,
                             drawerContent = {
                                 CategorySlideBarContent(
                                     profile = uiState.profile,
@@ -292,7 +301,8 @@ fun BurmaNewsApp(
                                                 onToggleBookmark = { viewModel.toggleBookmark(it) },
                                                 onOpenComparison = { viewModel.openComparisonSheet(it) },
                                                 onArticleClick = { viewModel.openArticle(it) },
-                                                onDismissBanner = { viewModel.dismissBanner() }
+                                                onDismissBanner = { viewModel.dismissBanner() },
+                                                onClearPendingNewArticles = { viewModel.clearPendingNewArticlesCount() }
                                             )
                                         }
 
@@ -359,7 +369,8 @@ fun BurmaNewsApp(
                                             onToggleBookmark = { viewModel.toggleBookmark(it) },
                                             onOpenComparison = { viewModel.openComparisonSheet(it) },
                                             onArticleClick = { viewModel.openArticle(it) },
-                                            onDismissBanner = { viewModel.dismissBanner() }
+                                            onDismissBanner = { viewModel.dismissBanner() },
+                                            onClearPendingNewArticles = { viewModel.clearPendingNewArticlesCount() }
                                         )
 
                                         AnimatedVisibility(

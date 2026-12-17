@@ -1,7 +1,10 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -47,8 +50,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,10 +57,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
@@ -99,9 +102,10 @@ fun CategorySlideBarContent(
     ModalDrawerSheet(
         modifier = modifier
             .fillMaxHeight()
-            .fillMaxWidth(0.84f)
-            .widthIn(min = 272.dp, max = 320.dp)
+            .fillMaxWidth(0.80f)
+            .widthIn(min = 264.dp, max = 304.dp)
             .testTag("category_slide_bar"),
+        drawerShape = RoundedCornerShape(0.dp),
         drawerContainerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
@@ -109,19 +113,18 @@ fun CategorySlideBarContent(
                 .fillMaxHeight()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            // Compact Brand Header
+            // Compact Editorial Masthead
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Image(
@@ -129,13 +132,14 @@ fun CategorySlideBarContent(
                         contentDescription = "Burma News logo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(4.dp))
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Burma News",
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -162,18 +166,70 @@ fun CategorySlideBarContent(
                 }
             }
 
-            // Reader Profile Card
-            Surface(
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            // Compact Reader Strip
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = profile.displayName.ifBlank { "စာဖတ်သူ" },
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = profile.email.ifBlank {
+                                if (profile.isGuest) "တိုက်ရိုက်ဖတ်ရှုမုဒ်" else "စာဖတ်သူ"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onSignOut,
+                    modifier = Modifier.testTag("drawer_sign_out_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Logout,
+                        contentDescription = "အကောင့်ပြောင်းရန်",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            // Compact Preferences Rows
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                        .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -183,140 +239,81 @@ fun CategorySlideBarContent(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Person,
+                            imageVector = Icons.Default.Notifications,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp)
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = profile.displayName.ifBlank { "စာဖတ်သူ" },
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = profile.email.ifBlank {
-                                    if (profile.isGuest) "ဧည့်သည်" else "စာဖတ်သူ"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = "သတင်းအသိပေးချက်",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     IconButton(
-                        onClick = onSignOut,
-                        modifier = Modifier.testTag("drawer_sign_out_button")
+                        onClick = onOpenNotificationPrefs,
+                        modifier = Modifier.testTag("drawer_notification_prefs_button")
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = "အကောင့်ထွက်မည်",
-                            tint = MaterialTheme.colorScheme.error,
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = "အသိပေးချက် ရွေးချယ်ရန်",
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                    Switch(
+                        checked = notificationsEnabled,
+                        onCheckedChange = onToggleNotifications,
+                        modifier = Modifier.testTag("drawer_notifications_switch")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DataSaverOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            text = "ဒေတာချွေတာမုဒ်",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Switch(
+                        checked = dataSaverEnabled,
+                        onCheckedChange = onToggleDataSaver,
+                        modifier = Modifier.testTag("drawer_data_saver_switch")
+                    )
                 }
             }
 
-            // Notifications & Data Saver Controls
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Notifications,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Text(
-                                text = "သတင်းအသိပေးချက်",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(
-                            onClick = onOpenNotificationPrefs,
-                            modifier = Modifier.testTag("drawer_notification_prefs_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Tune,
-                                contentDescription = "အသိပေးချက် ရွေးချယ်ရန်",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Switch(
-                            checked = notificationsEnabled,
-                            onCheckedChange = onToggleNotifications,
-                            modifier = Modifier.testTag("drawer_notifications_switch")
-                        )
-                    }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DataSaverOn,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Text(
-                                text = "ဒေတာချွေတာမုဒ်",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Switch(
-                            checked = dataSaverEnabled,
-                            onCheckedChange = onToggleDataSaver,
-                            modifier = Modifier.testTag("drawer_data_saver_switch")
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
+            // Sections, Saved, Storage & Sources
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                contentPadding = PaddingValues(vertical = 6.dp)
             ) {
                 item {
                     Text(
                         text = "သတင်းကဏ္ဍများ",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                 }
 
@@ -326,103 +323,53 @@ fun CategorySlideBarContent(
                 items(visibleCategories) { category ->
                     val isSelected = !showSavedOnly && selectedCategory == category && selectedSourceId == null
                     val count = articleCounts[category] ?: 0
-                    NavigationDrawerItem(
+                    EditorialDrawerRow(
+                        icon = categoryIcon(category),
+                        label = category.burmeseLabel,
+                        trailingText = count.toString(),
                         selected = isSelected,
                         onClick = { onSelectCategory(category) },
-                        icon = {
-                            Icon(
-                                imageVector = categoryIcon(category),
-                                contentDescription = category.burmeseLabel,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = category.burmeseLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        badge = {
-                            Text(
-                                text = count.toString(),
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("drawer_category_${category.name.lowercase()}")
+                        modifier = Modifier.testTag("drawer_category_${category.name.lowercase()}")
                     )
                 }
 
                 item {
-                    NavigationDrawerItem(
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 6.dp),
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                    EditorialDrawerRow(
+                        icon = Icons.Default.Bookmarks,
+                        label = "သိမ်းဆည်းထားသော",
+                        trailingText = savedCount.toString(),
                         selected = showSavedOnly,
                         onClick = onSelectSavedOnly,
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.Bookmarks,
-                                contentDescription = "သိမ်းဆည်းထားသော သတင်းများ",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = "သိမ်းဆည်းထားသော",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        badge = {
-                            Text(
-                                text = savedCount.toString(),
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("drawer_saved_articles_button")
+                        modifier = Modifier.testTag("drawer_saved_articles_button")
                     )
-                }
-
-                item {
-                    NavigationDrawerItem(
+                    EditorialDrawerRow(
+                        icon = Icons.Default.Storage,
+                        label = "အော့ဖ်လိုင်း / Cache စီမံရန်",
+                        trailingText = null,
                         selected = false,
                         onClick = onOpenCacheManager,
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.Storage,
-                                contentDescription = "အော့ဖ်လိုင်းနှင့် Cache စီမံရန်",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = "အော့ဖ်လိုင်း / Cache စီမံရန်",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("drawer_cache_manager_button")
+                        modifier = Modifier.testTag("drawer_cache_manager_button")
                     )
                 }
 
                 item {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 6.dp),
+                        color = MaterialTheme.colorScheme.outline
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp),
+                            .padding(start = 16.dp, end = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "ဝက်ဘ်ဆိုဒ်များ (${sources.size})",
+                            text = "သတင်းဌာနများ (${sources.size})",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -447,60 +394,74 @@ fun CategorySlideBarContent(
 
                 items(sources, key = { it.id }) { source ->
                     val isSourceFiltered = !showSavedOnly && selectedSourceId == source.id
-                    NavigationDrawerItem(
-                        selected = isSourceFiltered,
-                        onClick = {
-                            onSelectSourceFilter(if (isSourceFiltered) null else source.id)
-                        },
-                        icon = {
-                            IconButton(
-                                onClick = { onToggleSourceEnabled(source.id) },
-                                modifier = Modifier.testTag("toggle_source_${source.id}")
-                            ) {
-                                Icon(
-                                    imageVector = if (source.isEnabled) {
-                                        Icons.Default.CheckCircle
-                                    } else {
-                                        Icons.Default.RadioButtonUnchecked
-                                    },
-                                    contentDescription = if (source.isEnabled) "ပိတ်ရန်" else "ဖွင့်ရန်",
-                                    tint = if (source.isEnabled) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(18.dp)
-                                )
+                    val bgColor = if (isSourceFiltered) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                    } else {
+                        Color.Transparent
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .background(bgColor)
+                            .clickable {
+                                onSelectSourceFilter(if (isSourceFiltered) null else source.id)
                             }
-                        },
-                        label = {
-                            Text(
-                                text = source.name,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = if (source.isEnabled) {
-                                    MaterialTheme.colorScheme.onSurface
+                            .padding(end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(22.dp)
+                                .background(
+                                    if (isSourceFiltered) MaterialTheme.colorScheme.primary else Color.Transparent
+                                )
+                        )
+                        IconButton(
+                            onClick = { onToggleSourceEnabled(source.id) },
+                            modifier = Modifier.testTag("toggle_source_${source.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (source.isEnabled) {
+                                    Icons.Default.CheckCircle
+                                } else {
+                                    Icons.Default.RadioButtonUnchecked
+                                },
+                                contentDescription = if (source.isEnabled) "ပိတ်ရန်" else "ဖွင့်ရန်",
+                                tint = if (source.isEnabled) {
+                                    MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                },
+                                modifier = Modifier.size(17.dp)
                             )
-                        },
-                        badge = {
-                            IconButton(
-                                onClick = { onRemoveSource(source.id) },
-                                modifier = Modifier.testTag("remove_source_${source.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "${source.name} ဖျက်ရန်",
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    )
+                        }
+                        Text(
+                            text = source.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSourceFiltered) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (source.isEnabled) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { onRemoveSource(source.id) },
+                            modifier = Modifier.testTag("remove_source_${source.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "${source.name} ဖျက်ရန်",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
                 }
 
                 if (sources.size < DefaultNewsSources.presets.size) {
@@ -509,6 +470,7 @@ fun CategorySlideBarContent(
                             onClick = onRestoreDefaults,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
                                 .testTag("restore_default_sources_button")
                         ) {
                             Icon(
@@ -526,38 +488,97 @@ fun CategorySlideBarContent(
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-            NavigationDrawerItem(
-                selected = false,
-                onClick = onOpenCreditsPolicy,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Policy,
-                        contentDescription = "မူဝါဒနှင့် ခရက်ဒစ်များ",
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                label = {
-                    Column {
-                        Text(
-                            text = "မူဝါဒနှင့် ခရက်ဒစ်များ",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Developer: YoDa (603)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                },
+            // Compact Developer & Policy Footer
+            Row(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .heightIn(min = 52.dp)
-                    .testTag("drawer_credits_policy_button")
+                    .clickable(onClick = onOpenCreditsPolicy)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .testTag("drawer_credits_policy_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Policy,
+                    contentDescription = "မူဝါဒနှင့် ခရက်ဒစ်များ",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "မူဝါဒနှင့် ခရက်ဒစ်များ",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Developer: YoDa (603)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorialDrawerRow(
+    icon: ImageVector,
+    label: String,
+    trailingText: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+    } else {
+        Color.Transparent
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .background(bgColor)
+            .clickable(onClick = onClick)
+            .padding(end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(22.dp)
+                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+        )
+        Spacer(modifier = Modifier.width(13.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (!trailingText.isNullOrBlank()) {
+            Text(
+                text = trailingText,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

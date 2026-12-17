@@ -223,4 +223,67 @@ class NewsClusterEngineTest {
         )
         assertFalse(todayOnlyAll.any { it.primaryArticle.id == "3" })
     }
+
+    @Test
+    fun `clusterId remains deterministic when full article body and image are hydrated`() {
+        val now = 1_750_000_000_000L
+        val shortFirst = article(
+            id = "src_a_1",
+            sourceId = "irrawaddy_mm",
+            sourceName = "ဧရာဝတီ",
+            title = "မြန်မာနိုင်ငံ ငလျင်ကူညီကယ်ဆယ်ရေး လုပ်ငန်းများ စတင်",
+            summary = "ကူညီကယ်ဆယ်ရေး လုပ်ငန်းများ စတင်ဆောင်ရွက်နေပါသည်။",
+            content = "ကူညီကယ်ဆယ်ရေး လုပ်ငန်းများ စတင်ဆောင်ရွက်နေပါသည်။",
+            publishedEpochMillis = now - 5_000L
+        )
+        val longerOlder = article(
+            id = "src_b_2",
+            sourceId = "mizzima_mm",
+            sourceName = "မဇ္ဈိမ",
+            title = "မြန်မာနိုင်ငံ ငလျင်ကူညီကယ်ဆယ်ရေး လုပ်ငန်းများ စတင်နေ",
+            summary = "အသေးစိတ်အစီရင်ခံစာ",
+            content = "အပြည့်အစုံသတင်းစာသား ".repeat(30),
+            publishedEpochMillis = now - 15_000L
+        ).copy(imageUrl = "https://example.com/photo.jpg")
+
+        val initialClusters = NewsClusterEngine.clusterAndDeduplicate(listOf(shortFirst, longerOlder))
+        assertEquals(1, initialClusters.size)
+        val initialCluster = initialClusters.first()
+
+        // Hydrate shortFirst with long content later (simulating offline sync)
+        val hydratedFirst = shortFirst.copy(content = "အပြည့်အစုံ ".repeat(40))
+        val hydratedClusters = NewsClusterEngine.clusterAndDeduplicate(listOf(hydratedFirst, longerOlder))
+
+        assertEquals(1, hydratedClusters.size)
+        assertEquals(initialCluster.clusterId, hydratedClusters.first().clusterId)
+        assertEquals(initialCluster.primaryArticle.id, hydratedClusters.first().primaryArticle.id)
+        assertEquals("https://example.com/photo.jpg", initialCluster.leadImageUrl)
+    }
+
+    @Test
+    fun `clusterAndDeduplicate removes duplicate URLs across http https www and tracking params`() {
+        val now = 1_750_000_000_000L
+        val a1 = article(
+            id = "u1",
+            sourceId = "dvb_mm",
+            sourceName = "DVB",
+            title = "ရန်ကုန်သတင်း",
+            url = "https://www.dvb.no/news/story-123?utm_source=rss&fbclid=abc#top",
+            publishedEpochMillis = now - 1_000L
+        )
+        val a2 = article(
+            id = "u2",
+            sourceId = "dvb_mm",
+            sourceName = "DVB",
+            title = "ရန်ကုန်သတင်း (Update)",
+            url = "http://dvb.no/news/story-123/",
+            publishedEpochMillis = now - 2_000L
+        )
+
+        val clusters = NewsClusterEngine.clusterAndDeduplicate(listOf(a1, a2))
+        assertEquals(1, clusters.size)
+        assertEquals(1, clusters.first().relatedReports.size)
+        assertEquals("u1", clusters.first().primaryArticle.id)
+    }
 }
+

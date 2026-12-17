@@ -68,10 +68,10 @@ class SourcePreferencesRepository(private val context: Context) {
     val profileFlow: Flow<ReaderProfile> = context.newsDataStore.data.map { prefs ->
         val json = prefs[Keys.READER_PROFILE_JSON]
         if (json.isNullOrBlank()) {
-            ReaderProfile(displayName = "", email = "", isGuest = false, isSignedIn = false)
+            ReaderProfile(displayName = "စာဖတ်သူ", email = "", isGuest = true, isSignedIn = true)
         } else {
             runCatching { profileAdapter.fromJson(json) }.getOrNull()
-                ?: ReaderProfile(displayName = "", email = "", isGuest = false, isSignedIn = false)
+                ?: ReaderProfile(displayName = "စာဖတ်သူ", email = "", isGuest = true, isSignedIn = true)
         }
     }
 

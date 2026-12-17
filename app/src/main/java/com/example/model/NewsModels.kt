@@ -84,6 +84,9 @@ data class ArticleCluster(
 
     val hasMultiplePublishers: Boolean
         get() = publisherCount > 1
+
+    val leadImageUrl: String?
+        get() = primaryArticle.imageUrl ?: relatedReports.firstOrNull { !it.imageUrl.isNullOrBlank() }?.imageUrl
 }
 
 @Immutable

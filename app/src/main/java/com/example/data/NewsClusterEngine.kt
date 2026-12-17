@@ -124,7 +124,10 @@ object NewsClusterEngine {
         val sorted = articles
             .distinctBy { normalizeUrlForDedup(it.articleUrl) }
             .distinctBy { it.id }
-            .sortedByDescending { it.publishedEpochMillis }
+            .sortedWith(
+                compareByDescending<NewsArticle> { it.publishedEpochMillis }
+                    .thenBy { it.id }
+            )
 
         data class WorkingCluster(
             val reports: MutableList<NewsArticle>,
@@ -194,16 +197,18 @@ object NewsClusterEngine {
             val orderedReports = working.reports
                 .sortedWith(
                     compareByDescending<NewsArticle> { it.publishedEpochMillis }
-                        .thenByDescending { it.content.length }
+                        .thenBy { it.id }
                 )
-            val primary = orderedReports.firstOrNull { !it.imageUrl.isNullOrBlank() && it.content.length >= 250 }
-                ?: orderedReports.first()
+            val primary = orderedReports.first()
             ArticleCluster(
                 clusterId = "cluster_${primary.id}",
                 primaryArticle = primary,
                 relatedReports = orderedReports
             )
-        }.sortedByDescending { it.primaryArticle.publishedEpochMillis }
+        }.sortedWith(
+            compareByDescending<ArticleCluster> { it.primaryArticle.publishedEpochMillis }
+                .thenBy { it.clusterId }
+        )
     }
 
     fun isImportantBreakingStory(cluster: ArticleCluster): Boolean {
@@ -341,8 +346,13 @@ object NewsClusterEngine {
 
     private fun normalizeUrlForDedup(url: String): String {
         return url.trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removePrefix("www.")
             .substringBefore("#")
             .substringBefore("?utm_")
+            .substringBefore("&utm_")
+            .substringBefore("?fbclid=")
             .trimEnd('/')
             .lowercase(Locale.ROOT)
     }
